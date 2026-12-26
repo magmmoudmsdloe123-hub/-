@@ -43,6 +43,10 @@ interface ChatHistoryItem {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+  next();
+});
 
 app.post('/api/chat', async (req, res) => {
   const { message, history, lang, cartSummary, notesSummary } = req.body as {

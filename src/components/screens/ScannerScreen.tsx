@@ -535,14 +535,7 @@ export function ScannerScreen({
       const constraintsList: MediaStreamConstraints[] = explicitDeviceId
         ? [{ video: { deviceId: { exact: explicitDeviceId } }, audio: false }]
         : [
-            {
-              video: {
-                facingMode: { ideal: 'environment' },
-                width: { ideal: 1280 },
-                height: { ideal: 720 },
-              },
-              audio: false,
-            },
+            { video: { facingMode: { ideal: 'environment' } }, audio: false },
             { video: { facingMode: 'environment' }, audio: false },
             { video: true, audio: false },
           ];
@@ -632,30 +625,51 @@ export function ScannerScreen({
       setCameraActive(true);
       setCameraBusy(false);
 
-      // Watchdog: verify real pixels/videoWidth arrive within 2.5s so we never stay on a black screen
+      // Watchdog: verify real non-black video pixels arrive (catches Android WebView black-frame bug)
+      const isFrameBlack = (v: HTMLVideoElement): boolean => {
+        try {
+          const probe = document.createElement('canvas');
+          probe.width = 24;
+          probe.height = 24;
+          const pctx = probe.getContext('2d', { willReadFrequently: true });
+          if (!pctx) return false;
+          pctx.drawImage(v, 0, 0, 24, 24);
+          const pixels = pctx.getImageData(0, 0, 24, 24).data;
+          let maxBrightness = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const b = pixels[i] + pixels[i + 1] + pixels[i + 2];
+            if (b > maxBrightness) maxBrightness = b;
+            if (maxBrightness > 24) return false;
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
       const checkReady = () => {
         if (!isMountedRef.current || !streamRef.current) return;
         const v = videoRef.current;
-        if (v && v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2) {
+        if (v && v.videoWidth > 0 && v.readyState >= 2 && !isFrameBlack(v)) {
           setCameraReady(true);
           return;
         }
         frameCheckTimerRef.current = window.setTimeout(() => {
           const v2 = videoRef.current;
           if (!isMountedRef.current || !streamRef.current) return;
-          if (v2 && v2.videoWidth > 0 && v2.readyState >= 2) {
+          if (v2 && v2.videoWidth > 0 && v2.readyState >= 2 && !isFrameBlack(v2)) {
             setCameraReady(true);
           } else {
             stopCamera();
             setCameraError(
               lang === 'ar'
-                ? 'الكاميرا فتحت بشاشة سوداء لأن المتصفح أو التطبيق يمنع بث الفيديو المباشر. اضغط زر "التقاط صورة بالكاميرا" بالأسفل لقراءة الباركود فوراً.'
-                : 'The camera returned a blank black frame in this browser/iframe. Use "Take Barcode Photo" below to scan reliably.',
+                ? 'الكاميرا المباشرة أعطت شاشة سوداء على هذا الموبايل/المتصفح. اضغط زر "التقاط صورة بالكاميرا" بالأسفل (يفتح كاميرا الهاتف الأصلية ويقرأ أي باركود فوراً).'
+                : 'Live camera returned black frames on this browser. Tap "Take Barcode Photo" below to use your phone’s native camera.',
             );
           }
-        }, 2500);
+        }, 2200);
       };
-      frameCheckTimerRef.current = window.setTimeout(checkReady, 400);
+      frameCheckTimerRef.current = window.setTimeout(checkReady, 550);
 
       // Start continuous frame scanning every 200ms
       decodeTimerRef.current = window.setInterval(() => {
@@ -789,10 +803,10 @@ export function ScannerScreen({
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-12">
-          {/* Direct <video> Camera Viewfinder — explicit fixed height guarantees zero black collapse */}
+          {/* Direct <video> Camera Viewfinder — clean hardware layer with zero heavy shadow over video */}
           <div className="lg:col-span-7">
-            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950">
-              <div className="relative h-[320px] w-full overflow-hidden bg-slate-950 sm:h-[360px]">
+            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[#0d3536]">
+              <div className="relative h-[300px] w-full overflow-hidden bg-[#0d3536] sm:h-[340px]">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -803,48 +817,56 @@ export function ScannerScreen({
                       setCameraReady(true);
                     }
                   }}
-                  className={`block h-full w-full object-cover transition-opacity duration-200 ${
-                    cameraActive ? 'opacity-100' : 'opacity-0'
+                  className={`block h-full w-full bg-black object-cover ${
+                    cameraActive ? 'visible' : 'invisible'
                   }`}
                 />
 
-                {/* Scanning Reticle Overlay when camera is active */}
+                {/* Lightweight Scanning Reticle Overlay (no 9999px shadow so mobile GPUs never turn black) */}
                 {cameraActive ? (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <div className="relative h-40 w-[78%] max-w-[340px] rounded-2xl border-2 border-white/60 shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]">
-                      <span className="absolute -start-0.5 -top-0.5 h-6 w-6 rounded-ss-xl border-s-4 border-t-4 border-[var(--accent)]" />
-                      <span className="absolute -end-0.5 -top-0.5 h-6 w-6 rounded-se-xl border-e-4 border-t-4 border-[var(--accent)]" />
-                      <span className="absolute -bottom-0.5 -start-0.5 h-6 w-6 rounded-es-xl border-b-4 border-s-4 border-[var(--accent)]" />
-                      <span className="absolute -bottom-0.5 -end-0.5 h-6 w-6 rounded-ee-xl border-b-4 border-e-4 border-[var(--accent)]" />
-                      <span className="absolute inset-x-3 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/90" />
+                    <div className="relative h-36 w-[78%] max-w-[320px] rounded-xl border border-white/50">
+                      <span className="absolute -start-0.5 -top-0.5 h-6 w-6 rounded-ss-lg border-s-4 border-t-4 border-[var(--accent)]" />
+                      <span className="absolute -end-0.5 -top-0.5 h-6 w-6 rounded-se-lg border-e-4 border-t-4 border-[var(--accent)]" />
+                      <span className="absolute -bottom-0.5 -start-0.5 h-6 w-6 rounded-es-lg border-b-4 border-s-4 border-[var(--accent)]" />
+                      <span className="absolute -bottom-0.5 -end-0.5 h-6 w-6 rounded-ee-lg border-b-4 border-e-4 border-[var(--accent)]" />
+                      <span className="absolute inset-x-3 top-1/2 h-0.5 -translate-y-1/2 bg-red-500" />
                     </div>
                     {!cameraReady ? (
                       <div className="absolute bottom-3 rounded-lg bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white">
-                        {lang === 'ar' ? 'جاري تشغيل صورة الكاميرا...' : 'Starting camera feed...'}
+                        {lang === 'ar' ? 'جاري فتح عدسة الكاميرا...' : 'Opening camera lens...'}
                       </div>
                     ) : null}
                   </div>
                 ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 py-8 text-center text-white">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/10">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-[#0f4c4c] via-[#0d3536] to-[#0b2325] px-6 py-8 text-center text-white">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15">
                       <ScanLine className="h-8 w-8 text-[var(--accent)]" />
                     </div>
                     <div className="space-y-1">
                       <p className="text-base font-bold">
                         {lang === 'ar' ? 'جاهز لمسح أي باركود منتج' : 'Ready to scan any product barcode'}
                       </p>
-                      <p className="max-w-sm text-xs leading-relaxed text-white/75">
+                      <p className="max-w-sm text-xs leading-relaxed text-white/80">
                         {lang === 'ar'
-                          ? 'اضغط تشغيل الكاميرا للمسح المباشر، أو التقط صورة واضحة بالباركود إذا كانت الكاميرا المباشرة محجوبة.'
-                          : 'Start live camera or capture a crisp barcode photo if live video is restricted.'}
+                          ? 'على الموبايل: اضغط "التقاط صورة بالكاميرا" لتشغيل الكاميرا الأصلية فوراً وقراءة أي باركود بدقة عالية، أو جرّب البث المباشر.'
+                          : 'On mobile, tap "Take Barcode Photo" for instant native camera capture, or start live preview.'}
                       </p>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2.5">
                       <button
                         type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--accent)] px-5 py-3 text-sm font-bold text-slate-950 transition-opacity hover:opacity-90"
+                      >
+                        <ImageUp className="h-4 w-4" />
+                        <span>{lang === 'ar' ? 'التقاط صورة بالكاميرا' : 'Take Barcode Photo'}</span>
+                      </button>
+                      <button
+                        type="button"
                         disabled={cameraBusy}
                         onClick={() => void startCamera()}
-                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-60"
+                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-white/30 bg-white/15 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/25 disabled:opacity-60"
                       >
                         {cameraBusy ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -852,16 +874,8 @@ export function ScannerScreen({
                           <Camera className="h-4 w-4" />
                         )}
                         <span>
-                          {lang === 'ar' ? 'تشغيل الكاميرا والمسح' : 'Start Live Camera'}
+                          {lang === 'ar' ? 'تشغيل البث المباشر' : 'Start Live Camera'}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/20"
-                      >
-                        <ImageUp className="h-4 w-4" />
-                        <span>{lang === 'ar' ? 'التقاط صورة بالكاميرا' : 'Take / Upload Photo'}</span>
                       </button>
                     </div>
                   </div>
