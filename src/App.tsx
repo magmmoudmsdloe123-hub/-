@@ -2,6 +2,7 @@ import {
   Award,
   Calculator,
   Compass,
+  Frame,
   Headphones,
   Home,
   ListChecks,
@@ -10,11 +11,14 @@ import {
   ScanLine,
   SlidersHorizontal,
   UtensilsCrossed,
+  WifiOff,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { AssistantScreen } from './components/screens/AssistantScreen';
 import { BudgetScreen } from './components/screens/BudgetScreen';
+import { FramesScreen } from './components/screens/FramesScreen';
 import { LoyaltyScreen } from './components/screens/LoyaltyScreen';
 import { MapScreen } from './components/screens/MapScreen';
 import { MealsScreen } from './components/screens/MealsScreen';
@@ -22,6 +26,7 @@ import { NotesScreen } from './components/screens/NotesScreen';
 import { ScannerScreen } from './components/screens/ScannerScreen';
 import { WelcomeScreen } from './components/screens/WelcomeScreen';
 import { APP_LOGO_PATH, AUDIO_MODES, TEXT, THEMES } from './data/storeData';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   AudioModeId,
   CartItem,
@@ -66,6 +71,7 @@ function loadSaved(): Partial<SavedState> {
 
 export default function App() {
   const saved = useRef(loadSaved()).current;
+  const isOnline = useOnlineStatus();
 
   const [screen, setScreen] = useState<ScreenId>('welcome');
   const [lang, setLang] = useState<Lang>(saved.lang === 'en' ? 'en' : 'ar');
@@ -257,6 +263,7 @@ export default function App() {
     { id: 'notes', label: copy.nav.notes, icon: ListChecks },
     { id: 'meals', label: copy.nav.meals, icon: UtensilsCrossed },
     { id: 'scan', label: copy.nav.scan, icon: ScanLine },
+    { id: 'frames', label: copy.nav.frames, icon: Frame },
     { id: 'ai', label: copy.nav.ai, icon: MessageSquareText },
     { id: 'loyalty', label: copy.nav.loyalty, icon: Award },
     { id: 'admin', label: copy.nav.admin, icon: SlidersHorizontal },
@@ -285,7 +292,14 @@ export default function App() {
             {copy.cartTag}
           </span>
           <span aria-hidden="true" className="hidden opacity-40 sm:inline">·</span>
-          <span className="hidden whitespace-nowrap opacity-90 sm:inline">{copy.wifi}</span>
+          {isOnline ? (
+            <span className="hidden whitespace-nowrap opacity-90 sm:inline">{copy.wifi}</span>
+          ) : (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-400 px-2 py-0.5 font-bold text-slate-950">
+              <WifiOff className="h-3 w-3" />
+              {lang === 'ar' ? 'بدون إنترنت (أوفلاين)' : 'Offline Mode'}
+            </span>
+          )}
           <span aria-hidden="true" className="hidden opacity-40 md:inline">·</span>
           <span className="hidden items-center gap-1.5 whitespace-nowrap opacity-90 md:inline-flex">
             <Headphones className="h-3.5 w-3.5" />
@@ -294,6 +308,7 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <PWAInstallButton lang={lang} />
           <select
             aria-label="Theme"
             value={theme}
@@ -469,6 +484,10 @@ export default function App() {
                 onAddScannedToCart={(name, price) => handleAddItem(name, price, 'scan')}
                 onToast={showToast}
               />
+            ) : null}
+
+            {screen === 'frames' ? (
+              <FramesScreen lang={lang} onToast={showToast} />
             ) : null}
 
             {screen === 'ai' ? (

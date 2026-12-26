@@ -9,6 +9,7 @@ export type ScreenId =
   | 'notes'
   | 'meals'
   | 'scan'
+  | 'frames'
   | 'ai'
   | 'loyalty'
   | 'admin';
