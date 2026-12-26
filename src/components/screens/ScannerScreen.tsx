@@ -35,6 +35,7 @@ interface ScannedResult {
   aisleOrder?: number;
   price: number | null;
   image?: string;
+  imageFit?: 'cover' | 'contain';
   benefits?: string;
   usage?: string;
   ingredients?: string;
@@ -85,6 +86,7 @@ function buildLocalResult(index: number, lang: Lang): ScannedResult {
     aisleOrder: p.aisleOrder,
     price: p.price,
     image: p.image,
+    imageFit: p.imageFit,
     benefits: lang === 'ar' ? p.benefitsAr : p.benefitsEn,
     usage: lang === 'ar' ? p.usageAr : p.usageEn,
     alt: lang === 'ar' ? p.altAr : p.altEn,
@@ -625,13 +627,19 @@ export function ScannerScreen({
             </div>
           ) : (
             <div className="grid items-stretch gap-6 lg:grid-cols-12">
-              <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] lg:col-span-5">
+              <div
+                className={`overflow-hidden rounded-2xl border border-[var(--border)] lg:col-span-5 ${
+                  result.imageFit === 'contain' ? 'bg-white p-4' : 'bg-[var(--surface-2)]'
+                }`}
+              >
                 {result.image ? (
                   <MediaImage
                     src={result.image}
                     alt={result.name}
                     fallbackLabel={result.name}
-                    className="aspect-[4/3] h-full w-full object-cover"
+                    className={`aspect-[4/3] h-full w-full ${
+                      result.imageFit === 'contain' ? 'object-contain' : 'object-cover'
+                    }`}
                   />
                 ) : (
                   <div className="flex aspect-[4/3] h-full w-full flex-col items-center justify-center gap-2 text-[var(--muted)]">

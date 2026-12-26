@@ -64,6 +64,7 @@ export interface ProductItem {
   aisleOrder: number;
   price: number;
   image: string;
+  imageFit?: 'cover' | 'contain';
   benefitsAr: string;
   benefitsEn: string;
   usageAr: string;
@@ -120,4 +121,5 @@ export interface SponsorAd {
   price: number;
   oldPrice: number;
   image: string;
+  imageFit?: 'cover' | 'contain';
 }

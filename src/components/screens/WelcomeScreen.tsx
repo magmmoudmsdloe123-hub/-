@@ -4,16 +4,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Headphones,
-  Map,
   MapPin,
   Music,
   Plus,
-  ScanLine,
   VolumeX,
   Wifi,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AUDIO_MODES, SPONSOR_ADS, TEXT } from '../../data/storeData';
+import {
+  APP_LOGO_PATH,
+  AUDIO_MODES,
+  HERO_MARKET_IMAGE,
+  SPONSOR_ADS,
+  TEXT,
+} from '../../data/storeData';
 import { AudioModeId, Lang, ScreenId } from '../../types';
 import { MediaImage } from '../MediaImage';
 
@@ -31,6 +35,20 @@ const audioIconMap: Record<AudioModeId, typeof Headphones> = {
   music: Music,
   bluetooth: Wifi,
   muted: VolumeX,
+};
+
+const audioLabelEn: Record<AudioModeId, string> = {
+  offers: 'Store Offers',
+  music: 'Calm Music',
+  bluetooth: 'My Headset (BT)',
+  muted: 'Muted',
+};
+
+const audioLabelAr: Record<AudioModeId, string> = {
+  offers: 'عروض الفرع',
+  music: 'موسيقى هادئة',
+  bluetooth: 'سماعتي (بلوتوث)',
+  muted: 'مكتوم',
 };
 
 export function WelcomeScreen({
@@ -66,178 +84,101 @@ export function WelcomeScreen({
 
   return (
     <div className="screen-enter space-y-6">
-      <section className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-        <div className="grid items-stretch lg:grid-cols-12">
-          <div className="flex flex-col justify-between p-6 lg:col-span-6 lg:p-8">
-            <div className="space-y-4">
-              <p className="text-xs font-semibold text-[var(--muted)]">
-                {copy.branch} <span aria-hidden="true">·</span> {copy.cartTag}
-              </p>
-              <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-[var(--text)] lg:text-4xl">
-                {copy.welcomeTitle}
-              </h2>
-              <p className="max-w-xl text-sm leading-relaxed text-[var(--muted)] lg:text-base">
-                {copy.welcomeSub}
-              </p>
-            </div>
+      {/* Full-Width Cinematic Welcome Hero Banner */}
+      <section className="relative overflow-hidden rounded-3xl border border-[var(--border)] shadow-sm">
+        <MediaImage
+          src={HERO_MARKET_IMAGE}
+          alt={lang === 'ar' ? 'داخل فروع فتح الله ماركت' : 'Inside Fathalla Market'}
+          fallbackLabel={copy.brand}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        {/* Theme-reactive translucent emerald/teal scrim */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(115deg, color-mix(in srgb, var(--primary) 88%, #042f2e) 0%, color-mix(in srgb, var(--primary) 76%, #0f172a) 55%, rgba(15, 23, 42, 0.72) 100%)',
+          }}
+        />
 
-            <div className="mt-7 space-y-5">
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('map')}
-                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                >
-                  <Map className="h-4 w-4" />
-                  <span>{copy.startCta}</span>
-                  <ArrowIcon className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('scan')}
-                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-sm font-bold text-[var(--text)] transition-colors hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                >
-                  <ScanLine className="h-4 w-4" />
-                  <span>{copy.scanCta}</span>
-                </button>
-              </div>
+        <div className="relative z-10 flex flex-col-reverse items-center justify-between gap-8 p-6 sm:p-8 lg:flex-row lg:gap-12 lg:p-11">
+          {/* Start side (Right in RTL): Headline, Copy, CTA & Audio Bar */}
+          <div className="flex-1 space-y-4 text-center text-white lg:text-start">
+            <p className="text-xs font-semibold tracking-wide text-white/85 sm:text-sm">
+              {copy.branch}
+            </p>
+            <h2 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl lg:text-[2.6rem]">
+              {lang === 'ar' ? (
+                <>
+                  دليلك في عربيتك
+                  <span className="block">— التسوق الممتع</span>
+                </>
+              ) : (
+                <>
+                  Daleelak in Your Cart
+                  <span className="block">— Fun Shopping</span>
+                </>
+              )}
+            </h2>
+            <p className="mx-auto max-w-2xl text-sm leading-relaxed text-white/90 sm:text-base lg:mx-0">
+              {lang === 'ar'
+                ? 'تجربة تسوق ذكية تجمع بين الخريطة التفاعلية، ضبط الميزانية لحظة بلحظة، والراحة الصوتية داخل فروع فتح الله ماركت.'
+                : 'A smart shopping experience uniting interactive store routing, live budget tracking, and headset comfort inside Fathalla Market.'}
+            </p>
 
-              <div className="border-t border-[var(--border)] pt-4">
-                <div className="mb-2 text-xs font-semibold text-[var(--muted)]">
-                  {lang === 'ar' ? 'وضع سماعة الرأس للعربة' : 'Cart Headset Audio'}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {AUDIO_MODES.map((mode) => {
-                    const Icon = audioIconMap[mode.id];
-                    const active = audioMode === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => onSetAudio(mode.id)}
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                          active
-                            ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        <span>{lang === 'ar' ? mode.labelAr : mode.labelEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Primary CTA + Frosted Segmented Audio Switcher */}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start">
+              <button
+                type="button"
+                onClick={() => onNavigate('map')}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl bg-[#f5b63f] px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-sm transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#fbbf24] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <span>{lang === 'ar' ? 'ابدأ رحلة التسوق' : 'Start Shopping Trip'}</span>
+                <ArrowIcon className="h-4 w-4" />
+              </button>
+
+              <div
+                className="inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-white/15 bg-black/35 p-1.5 backdrop-blur-md"
+                role="group"
+                aria-label={lang === 'ar' ? 'وضع الصوت' : 'Audio mode'}
+              >
+                {AUDIO_MODES.map((mode) => {
+                  const Icon = audioIconMap[mode.id];
+                  const active = audioMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => onSetAudio(mode.id)}
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-white/90 hover:bg-white/15 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{lang === 'ar' ? audioLabelAr[mode.id] : audioLabelEn[mode.id]}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
 
-          {/* Live Rotating Sponsor Campaign Spotlight */}
-          <div
-            className="relative min-h-[300px] overflow-hidden bg-slate-900 lg:col-span-6 lg:min-h-[400px]"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-          >
-            <MediaImage
-              key={currentAd.id}
-              src={currentAd.image}
-              alt={lang === 'ar' ? currentAd.productAr : currentAd.productEn}
-              fallbackLabel={lang === 'ar' ? currentAd.brandAr : currentAd.brandEn}
-              className="h-full w-full object-cover transition-opacity duration-300"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/10" />
-
-            <div className="absolute inset-x-0 top-0 flex items-center justify-between p-4">
-              <span className="text-xs font-semibold text-white/90">
-                {lang === 'ar' ? 'إعلان شركة راعية' : 'Sponsored Partner'} ·{' '}
-                {lang === 'ar' ? currentAd.brandAr : currentAd.brandEn}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Previous ad"
-                  onClick={() =>
-                    setActiveSlide((idx) => (idx - 1 + SPONSOR_ADS.length) % SPONSOR_ADS.length)
-                  }
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/40 text-white backdrop-blur-sm transition-colors hover:bg-black/65"
-                >
-                  <PrevIcon className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next ad"
-                  onClick={() => setActiveSlide((idx) => (idx + 1) % SPONSOR_ADS.length)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/40 text-white backdrop-blur-sm transition-colors hover:bg-black/65"
-                >
-                  <NextIcon className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="absolute inset-x-0 bottom-0 p-5 text-white lg:p-6">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-xl font-extrabold text-white lg:text-2xl">
-                  {lang === 'ar' ? currentAd.productAr : currentAd.productEn}
-                </h3>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono-num text-xl font-extrabold text-[var(--accent)]">
-                    {currentAd.price} {copy.currency}
-                  </span>
-                  <span className="font-mono-num text-xs text-white/70 line-through">
-                    {currentAd.oldPrice} {copy.currency}
-                  </span>
-                </div>
-              </div>
-              <p className="mt-1.5 max-w-md text-sm leading-snug text-white/90">
-                {lang === 'ar' ? currentAd.taglineAr : currentAd.taglineEn}
-              </p>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAddToCart(
-                        lang === 'ar' ? currentAd.productAr : currentAd.productEn,
-                        currentAd.price,
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{lang === 'ar' ? 'أضف للعربة' : 'Add to Cart'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleGoToAd(currentAd.mapKey)}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/30 bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/25"
-                  >
-                    <MapPin className="h-3.5 w-3.5" />
-                    <span>
-                      {lang === 'ar' ? `ممر ${currentAd.aisleOrder}` : `Aisle ${currentAd.aisleOrder}`}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {SPONSOR_ADS.map((ad, idx) => (
-                    <button
-                      key={ad.id}
-                      type="button"
-                      aria-label={lang === 'ar' ? ad.brandAr : ad.brandEn}
-                      onClick={() => setActiveSlide(idx)}
-                      className={`h-1.5 rounded-full transition-all ${
-                        idx === activeSlide ? 'w-6 bg-white' : 'w-2 bg-white/45 hover:bg-white/75'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
+          {/* End side (Left in RTL): Large Prominent App Logo Card */}
+          <div className="shrink-0">
+            <div className="flex h-44 w-44 items-center justify-center rounded-3xl border border-white/40 bg-[#fdfaf3] p-3 shadow-2xl sm:h-52 sm:w-52 lg:h-56 lg:w-56">
+              <img
+                src={APP_LOGO_PATH}
+                alt={copy.brand}
+                className="h-full w-full rounded-2xl object-contain"
+              />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Sponsor Brands Grid — accurate product photography per company */}
+      {/* Live Rotating Partner Ad Banner + 4-Card Authentic Product Grid */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -255,18 +196,124 @@ export function WelcomeScreen({
           </span>
         </div>
 
+        {/* Compact Featured Ad Spotlight Carousel */}
+        <div
+          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+        >
+          <div className="grid items-stretch md:grid-cols-12">
+            <div
+              className={`relative aspect-[16/10] w-full overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[210px] ${
+                currentAd.imageFit === 'contain' ? 'bg-white p-4' : 'bg-slate-900'
+              }`}
+            >
+              <MediaImage
+                key={currentAd.id}
+                src={currentAd.image}
+                alt={lang === 'ar' ? currentAd.productAr : currentAd.productEn}
+                fallbackLabel={lang === 'ar' ? currentAd.brandAr : currentAd.brandEn}
+                className={`h-full w-full ${
+                  currentAd.imageFit === 'contain' ? 'object-contain' : 'object-cover'
+                }`}
+              />
+            </div>
+
+            <div className="flex flex-col justify-between gap-4 p-5 md:col-span-7 lg:p-6">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--muted)]">
+                    {lang === 'ar' ? 'إعلان مميز' : 'Featured Offer'} ·{' '}
+                    {lang === 'ar' ? currentAd.brandAr : currentAd.brandEn} ·{' '}
+                    {lang === 'ar' ? `ممر ${currentAd.aisleOrder}` : `Aisle ${currentAd.aisleOrder}`}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Previous ad"
+                      onClick={() =>
+                        setActiveSlide((idx) => (idx - 1 + SPONSOR_ADS.length) % SPONSOR_ADS.length)
+                      }
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--primary)]"
+                    >
+                      <PrevIcon className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next ad"
+                      onClick={() => setActiveSlide((idx) => (idx + 1) % SPONSOR_ADS.length)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--primary)]"
+                    >
+                      <NextIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <h4 className="mt-2 text-xl font-extrabold text-[var(--text)]">
+                  {lang === 'ar' ? currentAd.productAr : currentAd.productEn}
+                </h4>
+                <p className="mt-1 text-sm text-[var(--muted)]">
+                  {lang === 'ar' ? currentAd.taglineAr : currentAd.taglineEn}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-mono-num text-2xl font-extrabold text-[var(--primary)]">
+                    {currentAd.price} {copy.currency}
+                  </span>
+                  <span className="font-mono-num text-xs text-[var(--muted)] line-through">
+                    {currentAd.oldPrice} {copy.currency}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAddToCart(
+                        lang === 'ar' ? currentAd.productAr : currentAd.productEn,
+                        currentAd.price,
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--primary-hover)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{lang === 'ar' ? 'أضف للعربة' : 'Add to Cart'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleGoToAd(currentAd.mapKey)}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-xs font-semibold text-[var(--text)] hover:border-[var(--primary)]"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>{lang === 'ar' ? 'اعرض بالخريطة' : 'Show on Map'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 4-Card Authentic Brand Grid */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {SPONSOR_ADS.map((ad) => (
             <article
               key={ad.id}
               className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-transform duration-150 hover:-translate-y-0.5"
             >
-              <div className="aspect-[4/3] w-full overflow-hidden bg-[var(--surface-2)]">
+              <div
+                className={`aspect-[4/3] w-full overflow-hidden ${
+                  ad.imageFit === 'contain' ? 'bg-white p-2' : 'bg-[var(--surface-2)]'
+                }`}
+              >
                 <MediaImage
                   src={ad.image}
                   alt={lang === 'ar' ? ad.productAr : ad.productEn}
                   fallbackLabel={lang === 'ar' ? ad.brandAr : ad.brandEn}
-                  className="h-full w-full object-cover"
+                  className={`h-full w-full ${
+                    ad.imageFit === 'contain' ? 'object-contain' : 'object-cover'
+                  }`}
                 />
               </div>
 

@@ -1,10 +1,24 @@
-import { STORE_ZONES, THEMES } from '../../data/storeData';
+import { KeyRound, Lock, RotateCcw, ShieldCheck, Unlock } from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
+import { APP_LOGO_PATH, STORE_ZONES, THEMES } from '../../data/storeData';
 import { Lang, ThemeId } from '../../types';
+import {
+  getOwnerConfig,
+  OwnerAuthConfig,
+  saveOwnerConfig,
+  updateOwnerCredentials,
+  verifyOwnerCredentials,
+} from '../../utils/ownerAuth';
 
 interface AdminScreenProps {
   lang: Lang;
   theme: ThemeId;
+  unlocked: boolean;
+  onUnlockChange: (unlocked: boolean) => void;
+  onAutoLockChange: (autoLock: boolean) => void;
   onBroadcastTheme: (theme: ThemeId) => void;
+  onResetCartSession: () => void;
+  onToast: (msg: string) => void;
 }
 
 const densityLabel = {
@@ -13,9 +27,217 @@ const densityLabel = {
   high: { ar: 'مرتفع', en: 'Peak', color: 'var(--danger-soft)', text: 'var(--danger)' },
 };
 
-export function AdminScreen({ lang, theme, onBroadcastTheme }: AdminScreenProps) {
+export function AdminScreen({
+  lang,
+  theme,
+  unlocked,
+  onUnlockChange,
+  onAutoLockChange,
+  onBroadcastTheme,
+  onResetCartSession,
+  onToast,
+}: AdminScreenProps) {
+  const [config, setConfig] = useState<OwnerAuthConfig | null>(null);
+  const [loginUser, setLoginUser] = useState('admin');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Settings form state
+  const [currentPass, setCurrentPass] = useState('');
+  const [nextUser, setNextUser] = useState('');
+  const [nextPass, setNextPass] = useState('');
+  const [settingsMsg, setSettingsMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    void getOwnerConfig().then((cfg) => {
+      setConfig(cfg);
+      setLoginUser(cfg.username);
+      setNextUser(cfg.username);
+      onAutoLockChange(cfg.autoLockOnLeave);
+    });
+  }, [onAutoLockChange]);
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const result = await verifyOwnerCredentials(loginUser, loginPass);
+    if (!result.ok) {
+      setLoginError(
+        lang === 'ar'
+          ? 'بيانات الدخول غير صحيحة. تأكد من اسم المالك والرمز السري.'
+          : 'Invalid credentials. Check username and password.',
+      );
+      return;
+    }
+    setLoginPass('');
+    onUnlockChange(true);
+    onToast(lang === 'ar' ? 'تم تسجيل دخول المالك بنجاح.' : 'Owner signed in.');
+  };
+
+  const handleSaveSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setSettingsMsg(null);
+    const res = await updateOwnerCredentials(currentPass, nextUser, nextPass);
+    if (!res.ok || !res.config) {
+      setSettingsMsg({
+        type: 'err',
+        text: (lang === 'ar' ? res.errorAr : res.errorEn) || 'Error',
+      });
+      return;
+    }
+    setConfig(res.config);
+    setCurrentPass('');
+    setNextPass('');
+    setLoginUser(res.config.username);
+    setSettingsMsg({
+      type: 'ok',
+      text:
+        lang === 'ar'
+          ? 'تم حفظ إعدادات دخول المالك الجديدة بنجاح.'
+          : 'Owner login settings updated successfully.',
+    });
+    onToast(lang === 'ar' ? 'تم تحديث رمز دخول المالك.' : 'Owner credentials updated.');
+  };
+
+  const handleToggleAutoLock = () => {
+    if (!config) return;
+    const updated: OwnerAuthConfig = {
+      ...config,
+      autoLockOnLeave: !config.autoLockOnLeave,
+    };
+    setConfig(updated);
+    saveOwnerConfig(updated);
+    onAutoLockChange(updated.autoLockOnLeave);
+    onToast(
+      lang === 'ar'
+        ? updated.autoLockOnLeave
+          ? 'تم تفعيل القفل التلقائي عند مغادرة اللوحة.'
+          : 'تم إيقاف القفل التلقائي.'
+        : updated.autoLockOnLeave
+          ? 'Auto-lock enabled on leave.'
+          : 'Auto-lock disabled.',
+    );
+  };
+
+  if (!unlocked) {
+    return (
+      <div className="screen-enter mx-auto max-w-md py-6">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm lg:p-8">
+          <div className="flex flex-col items-center text-center">
+            <img
+              src={APP_LOGO_PATH}
+              alt={lang === 'ar' ? 'دليلك في عربيتك' : 'Daleelak'}
+              className="h-24 w-24 rounded-2xl border border-[var(--border)] bg-[#fdfaf3] p-1 object-contain"
+            />
+            <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--primary)]">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'منطقة محمية للمالك' : 'Protected Owner Area'}</span>
+            </div>
+            <h2 className="mt-1 text-xl font-extrabold text-[var(--text)]">
+              {lang === 'ar' ? 'تسجيل دخول المالك' : 'Owner Login'}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              {lang === 'ar'
+                ? 'أدخل بيانات المالك للوصول إلى لوحة التحكم وإحصائيات الفرع وتعميم الثيمات.'
+                : 'Enter owner credentials to manage branch settings, analytics, and themes.'}
+            </p>
+          </div>
+
+          <form onSubmit={(e) => void handleLogin(e)} className="mt-6 space-y-4">
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--muted)]">
+              <span>{lang === 'ar' ? 'اسم المستخدم' : 'Username'}</span>
+              <input
+                type="text"
+                value={loginUser}
+                onChange={(e) => setLoginUser(e.target.value)}
+                required
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-[var(--surface)]"
+                dir="ltr"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--muted)]">
+              <span>{lang === 'ar' ? 'الرمز السري / كلمة المرور' : 'PIN / Password'}</span>
+              <input
+                type="password"
+                value={loginPass}
+                onChange={(e) => setLoginPass(e.target.value)}
+                placeholder="••••"
+                required
+                className="font-mono-num rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-[var(--surface)]"
+                dir="ltr"
+              />
+            </label>
+
+            {loginError ? (
+              <div className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--danger)]">
+                {loginError}
+              </div>
+            ) : null}
+
+            <button
+              type="submit"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-hover)]"
+            >
+              <Unlock className="h-4 w-4" />
+              <span>{lang === 'ar' ? 'دخول لوحة المالك' : 'Sign In as Owner'}</span>
+            </button>
+          </form>
+
+          {config?.isDefault ? (
+            <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-center text-xs text-[var(--muted)]">
+              {lang === 'ar'
+                ? 'الدخول الافتراضي لأول مرة: '
+                : 'Initial demo login: '}
+              <span className="font-mono-num font-bold text-[var(--text)]">admin</span>
+              {' / '}
+              <span className="font-mono-num font-bold text-[var(--text)]">1234</span>
+              <div className="mt-1 opacity-80">
+                {lang === 'ar'
+                  ? 'يمكنك تغييره فوراً من إعدادات دخول المالك بالداخل.'
+                  : 'Change it anytime from Owner Login Settings inside.'}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="screen-enter space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4">
+        <div className="flex items-center gap-2.5 text-sm font-bold text-[var(--success)]">
+          <ShieldCheck className="h-5 w-5" />
+          <span>
+            {lang === 'ar'
+              ? `تم الدخول كمالك الفرع (${config?.username ?? 'admin'})`
+              : `Signed in as Owner (${config?.username ?? 'admin'})`}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onResetCartSession}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-xs font-bold text-[var(--text)] hover:border-[var(--primary)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'تصفير العربة لعميل جديد' : 'Reset Cart Session'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onUnlockChange(false);
+              onToast(lang === 'ar' ? 'تم قفل لوحة المالك.' : 'Owner panel locked.');
+            }}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:opacity-90"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'قفل اللوحة الآن' : 'Lock Panel'}</span>
+          </button>
+        </div>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="text-xs font-semibold text-[var(--muted)]">
@@ -46,12 +268,101 @@ export function AdminScreen({ lang, theme, onBroadcastTheme }: AdminScreenProps)
             {lang === 'ar' ? 'الحملة الإعلانية النشطة' : 'Active Cart Sponsor'}
           </div>
           <div className="mt-2 text-2xl font-extrabold text-[var(--success)]">
-            {lang === 'ar' ? 'بيبسي · نشطة' : 'Pepsi · Active'}
+            {lang === 'ar' ? 'بيبسي · شيبسي · المراعي · عافية' : 'Pepsi · Chipsy · Almarai · Afia'}
           </div>
           <div className="font-mono-num mt-1 text-xs text-[var(--muted)]">
             {lang === 'ar' ? 'معروضة على 48 عربة ذكية' : 'Displayed on 48 smart carts'}
           </div>
         </div>
+      </div>
+
+      {/* Owner Login Security Settings */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 lg:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
+              <KeyRound className="h-4 w-4 text-[var(--primary)]" />
+              <span>{lang === 'ar' ? 'إعدادات دخول المالك والأمان' : 'Owner Login & Security Settings'}</span>
+            </h3>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {lang === 'ar'
+                ? 'غيّر اسم المستخدم أو كلمة المرور (تُحفظ مشفرة على الجهاز) وتحكم في القفل التلقائي للوحة.'
+                : 'Update username or PIN/password (stored hashed locally) and toggle automatic locking.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleAutoLock}
+            className={`whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+              config?.autoLockOnLeave
+                ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]'
+                : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]'
+            }`}
+          >
+            {lang === 'ar'
+              ? config?.autoLockOnLeave
+                ? 'القفل التلقائي: مفعل'
+                : 'القفل التلقائي: متوقف'
+              : config?.autoLockOnLeave
+                ? 'Auto-lock: On'
+                : 'Auto-lock: Off'}
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleSaveSettings(e)} className="mt-5 grid gap-3 md:grid-cols-4 md:items-end">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+            <span>{lang === 'ar' ? 'الرمز الحالي' : 'Current PIN / Password'}</span>
+            <input
+              type="password"
+              value={currentPass}
+              onChange={(e) => setCurrentPass(e.target.value)}
+              placeholder="••••"
+              required
+              className="font-mono-num rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+              dir="ltr"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+            <span>{lang === 'ar' ? 'اسم المالك الجديد' : 'New Username'}</span>
+            <input
+              type="text"
+              value={nextUser}
+              onChange={(e) => setNextUser(e.target.value)}
+              required
+              className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+              dir="ltr"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+            <span>{lang === 'ar' ? 'الرمز الجديد (اختياري)' : 'New PIN (optional)'}</span>
+            <input
+              type="password"
+              value={nextPass}
+              onChange={(e) => setNextPass(e.target.value)}
+              placeholder={lang === 'ar' ? '4 خانات أو أكثر' : '4+ characters'}
+              className="font-mono-num rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+              dir="ltr"
+            />
+          </label>
+          <button
+            type="submit"
+            className="whitespace-nowrap rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-hover)]"
+          >
+            {lang === 'ar' ? 'حفظ الإعدادات' : 'Save Settings'}
+          </button>
+        </form>
+
+        {settingsMsg ? (
+          <div
+            className={`mt-3 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              settingsMsg.type === 'ok'
+                ? 'border-[var(--success)]/30 bg-[var(--success-soft)] text-[var(--success)]'
+                : 'border-[var(--danger)]/30 bg-[var(--danger-soft)] text-[var(--danger)]'
+            }`}
+          >
+            {settingsMsg.text}
+          </div>
+        ) : null}
       </div>
 
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 lg:p-6">

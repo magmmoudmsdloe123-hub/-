@@ -1,5 +1,5 @@
 import { Award, CheckCircle2 } from 'lucide-react';
-import { TEXT } from '../../data/storeData';
+import { APP_LOGO_PATH, TEXT } from '../../data/storeData';
 import { CartItem, Lang } from '../../types';
 import { QrMatrix } from '../QrMatrix';
 
@@ -93,6 +93,11 @@ export function LoyaltyScreen({
       </div>
 
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center lg:col-span-6">
+        <img
+          src={APP_LOGO_PATH}
+          alt={lang === 'ar' ? 'دليلك في عربيتك' : 'Your Guide in Your Cart'}
+          className="mx-auto mb-3 h-20 w-20 rounded-xl border border-[var(--border)] bg-[#fdfaf3] p-1 object-contain"
+        />
         <h3 className="text-lg font-bold text-[var(--text)]">
           {lang === 'ar' ? 'الدفع السريع عبر كود QR' : 'Express Checkout QR'}
         </h3>

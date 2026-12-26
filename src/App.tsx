@@ -5,6 +5,7 @@ import {
   Headphones,
   Home,
   ListChecks,
+  Lock,
   MessageSquareText,
   ScanLine,
   SlidersHorizontal,
@@ -20,7 +21,7 @@ import { MealsScreen } from './components/screens/MealsScreen';
 import { NotesScreen } from './components/screens/NotesScreen';
 import { ScannerScreen } from './components/screens/ScannerScreen';
 import { WelcomeScreen } from './components/screens/WelcomeScreen';
-import { AUDIO_MODES, TEXT, THEMES } from './data/storeData';
+import { APP_LOGO_PATH, AUDIO_MODES, TEXT, THEMES } from './data/storeData';
 import {
   AudioModeId,
   CartItem,
@@ -99,6 +100,8 @@ export default function App() {
   );
   const [scannedIndex, setScannedIndex] = useState<number>(0);
   const [mapSearch, setMapSearch] = useState<string>('');
+  const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(false);
+  const [ownerAutoLock, setOwnerAutoLock] = useState<boolean>(true);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-bot',
@@ -227,6 +230,26 @@ export default function App() {
     );
   };
 
+  const handleNavigate = (nextScreen: ScreenId) => {
+    if (screen === 'admin' && nextScreen !== 'admin' && ownerAutoLock && ownerUnlocked) {
+      setOwnerUnlocked(false);
+    }
+    setScreen(nextScreen);
+  };
+
+  const handleResetCartSession = () => {
+    setCart([]);
+    setNotes(DEFAULT_NOTES);
+    setScanCount(0);
+    setChallengeClaimed(false);
+    setDietFilter('none');
+    showToast(
+      lang === 'ar'
+        ? 'تم تصفير العربة وتجهيزها لعميل جديد.'
+        : 'Cart session reset for the next shopper.',
+    );
+  };
+
   const navItems: { id: ScreenId; label: string; icon: typeof Home; count?: number }[] = [
     { id: 'welcome', label: copy.nav.welcome, icon: Home },
     { id: 'map', label: copy.nav.map, icon: Compass },
@@ -245,7 +268,19 @@ export default function App() {
         className="flex flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-xs lg:px-6"
         style={{ backgroundColor: 'var(--topbar-bg)', color: 'var(--topbar-text)' }}
       >
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setScreen('welcome')}
+            className="flex items-center gap-2 rounded-lg bg-[#fdfaf3] p-1 pe-2.5 text-slate-900 shadow-sm lg:hidden"
+          >
+            <img
+              src={APP_LOGO_PATH}
+              alt={copy.brand}
+              className="h-9 w-9 rounded-md object-contain"
+            />
+            <span className="text-xs font-extrabold tracking-tight">{copy.brand}</span>
+          </button>
           <span className="font-mono-num whitespace-nowrap font-semibold">
             {copy.cartTag}
           </span>
@@ -305,12 +340,18 @@ export default function App() {
 
       <div className="flex flex-1 flex-col lg:flex-row">
         <aside className="border-b border-[var(--border)] bg-[var(--surface)] lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-e">
-          <div className="hidden border-b border-[var(--border)] px-5 py-5 lg:block">
-            <h1 className="text-lg font-extrabold tracking-tight text-[var(--primary)]">
-              {copy.brand}
-            </h1>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">{copy.branch}</p>
-          </div>
+          <button
+            type="button"
+            onClick={() => setScreen('welcome')}
+            className="hidden w-full flex-col items-center border-b border-[var(--border)] bg-[#fdfaf3] px-4 py-4 text-center transition-opacity hover:opacity-95 lg:flex"
+          >
+            <img
+              src={APP_LOGO_PATH}
+              alt={copy.brand}
+              className="h-44 w-44 rounded-2xl object-contain"
+            />
+            <span className="mt-1 text-xs font-semibold text-slate-600">{copy.branch}</span>
+          </button>
 
           <nav className="flex gap-1 overflow-x-auto p-2.5 lg:flex-col lg:gap-1 lg:p-3" aria-label="Primary">
             {navItems.map((item) => {
@@ -320,7 +361,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setScreen(item.id)}
+                  onClick={() => handleNavigate(item.id)}
                   className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors lg:w-full ${
                     active
                       ? 'bg-[var(--primary)] text-white'
@@ -329,6 +370,9 @@ export default function App() {
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
+                  {item.id === 'admin' && !ownerUnlocked ? (
+                    <Lock className="ms-auto h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                  ) : null}
                   {typeof item.count === 'number' && item.count > 0 ? (
                     <span
                       className={`font-mono-num ms-auto rounded-md px-1.5 py-0.5 text-xs font-bold ${
@@ -459,7 +503,16 @@ export default function App() {
             ) : null}
 
             {screen === 'admin' ? (
-              <AdminScreen lang={lang} theme={theme} onBroadcastTheme={handleBroadcastTheme} />
+              <AdminScreen
+                lang={lang}
+                theme={theme}
+                unlocked={ownerUnlocked}
+                onUnlockChange={setOwnerUnlocked}
+                onAutoLockChange={setOwnerAutoLock}
+                onBroadcastTheme={handleBroadcastTheme}
+                onResetCartSession={handleResetCartSession}
+                onToast={showToast}
+              />
             ) : null}
           </div>
         </main>
