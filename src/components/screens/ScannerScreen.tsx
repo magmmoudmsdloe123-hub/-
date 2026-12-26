@@ -5,10 +5,12 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  ExternalLink,
   Flashlight,
   ImageUp,
   Keyboard,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   ScanLine,
@@ -38,7 +40,9 @@ interface ScannedResult {
   category?: string;
   aisleOrder?: number;
   price: number | null;
+  priceEstimated?: boolean;
   image?: string;
+  images?: string[];
   imageFit?: 'cover' | 'contain';
   benefits?: string;
   usage?: string;
@@ -46,6 +50,7 @@ interface ScannedResult {
   alt?: string;
   allergen: 'none' | 'lactose' | 'gluten';
   caloriesPerServing?: string;
+  sources?: { url: string; title?: string }[];
 }
 
 interface SavedCustomBarcode {
@@ -53,6 +58,7 @@ interface SavedCustomBarcode {
   name: string;
   price: number;
   image?: string;
+  images?: string[];
   brand?: string;
   allergen?: 'none' | 'lactose' | 'gluten';
 }
@@ -133,7 +139,9 @@ function buildLocalResult(index: number, lang: Lang): ScannedResult {
     category: lang === 'ar' ? p.categoryAr : p.categoryEn,
     aisleOrder: p.aisleOrder,
     price: p.price,
+    priceEstimated: false,
     image: p.image,
+    images: [p.image],
     imageFit: p.imageFit,
     benefits: lang === 'ar' ? p.benefitsAr : p.benefitsEn,
     usage: lang === 'ar' ? p.usageAr : p.usageEn,
@@ -260,6 +268,8 @@ export function ScannerScreen({
   const [result, setResult] = useState<ScannedResult>(() => buildLocalResult(selectedIndex, lang));
   const [customPrice, setCustomPrice] = useState('');
   const [customName, setCustomName] = useState('');
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [editingPrice, setEditingPrice] = useState(false);
   const [recentCodes, setRecentCodes] = useState<{ code: string; name: string }[]>([]);
 
   const stopCamera = useCallback(() => {
@@ -321,6 +331,8 @@ export function ScannerScreen({
       if (localIdx !== -1) {
         const localRes = buildLocalResult(localIdx, lang);
         setResult(localRes);
+        setActivePhotoIdx(0);
+        setEditingPrice(false);
         setCustomPrice(String(localRes.price ?? ''));
         setCustomName(localRes.name);
         onScanProduct(localIdx);
@@ -336,6 +348,8 @@ export function ScannerScreen({
       }
 
       setLookupLoading(true);
+      setEditingPrice(false);
+      setActivePhotoIdx(0);
       try {
         const res = await fetch(`/api/barcode/${encodeURIComponent(code)}`);
         const data = (await res.json()) as {
@@ -343,46 +357,96 @@ export function ScannerScreen({
           sourceLabel?: string;
           barcode?: string;
           name?: string;
+          nameAr?: string;
+          nameEn?: string;
           brand?: string;
           category?: string;
           quantity?: string;
           image?: string;
+          images?: string[];
           ingredients?: string;
+          benefitsAr?: string;
+          benefitsEn?: string;
+          usageAr?: string;
+          usageEn?: string;
+          altAr?: string;
+          altEn?: string;
+          estimatedPriceEgp?: number | null;
+          priceEstimated?: boolean;
           allergen?: 'none' | 'lactose' | 'gluten';
           caloriesPerServing?: string;
+          sources?: { url: string; title?: string }[];
         };
 
         if (!isMountedRef.current) return;
 
         const savedItem = readSavedBarcodes()[code];
 
-        if (data.found && data.name) {
+        if (data.found && (data.nameAr || data.nameEn || data.name)) {
+          const baseName =
+            lang === 'ar'
+              ? data.nameAr || data.name || data.nameEn || ''
+              : data.nameEn || data.name || data.nameAr || '';
+          const fullName =
+            data.quantity && !baseName.toLowerCase().includes(data.quantity.toLowerCase())
+              ? `${baseName} (${data.quantity})`
+              : baseName;
+
+          const photos = (
+            Array.isArray(data.images) && data.images.length > 0
+              ? data.images
+              : data.image
+                ? [data.image]
+                : savedItem?.images?.length
+                  ? savedItem.images
+                  : savedItem?.image
+                    ? [savedItem.image]
+                    : []
+          ).slice(0, 3);
+
+          const resolvedPrice =
+            savedItem?.price ??
+            (typeof data.estimatedPriceEgp === 'number' && data.estimatedPriceEgp > 0
+              ? data.estimatedPriceEgp
+              : null);
+
           const extResult: ScannedResult = {
             source: 'external',
-            sourceLabel: data.sourceLabel || 'Open Food Facts',
+            sourceLabel: data.sourceLabel || 'Global Product DB',
             barcode: code,
-            name: data.quantity ? `${data.name} (${data.quantity})` : data.name,
+            name: fullName,
             brand: data.brand,
             category: data.category,
-            price: savedItem?.price ?? null,
-            image: data.image || savedItem?.image || undefined,
+            price: resolvedPrice,
+            priceEstimated: !savedItem && Boolean(data.priceEstimated) && resolvedPrice !== null,
+            image: photos[0],
+            images: photos,
             imageFit: 'contain',
+            benefits: lang === 'ar' ? data.benefitsAr || data.benefitsEn : data.benefitsEn || data.benefitsAr,
+            usage: lang === 'ar' ? data.usageAr || data.usageEn : data.usageEn || data.usageAr,
+            alt: lang === 'ar' ? data.altAr || data.altEn : data.altEn || data.altAr,
             ingredients: data.ingredients || undefined,
             allergen: data.allergen ?? savedItem?.allergen ?? 'none',
             caloriesPerServing: data.caloriesPerServing || undefined,
+            sources: Array.isArray(data.sources) ? data.sources.slice(0, 3) : undefined,
           };
           setResult(extResult);
-          setCustomName(savedItem?.name || extResult.name);
-          setCustomPrice(savedItem ? String(savedItem.price) : '');
+          setCustomName(extResult.name);
+          setCustomPrice(resolvedPrice !== null ? String(resolvedPrice) : '');
           setRecentCodes((prev) =>
             [{ code, name: extResult.name }, ...prev.filter((r) => r.code !== code)].slice(0, 6),
           );
           onToast(
             lang === 'ar'
-              ? `تم العثور على المنتج: ${extResult.name}`
-              : `Found product: ${extResult.name}`,
+              ? `تم جلب بيانات المنتج وصوره: ${extResult.name}`
+              : `Loaded product info & photos: ${extResult.name}`,
           );
         } else if (savedItem) {
+          const savedPhotos = savedItem.images?.length
+            ? savedItem.images.slice(0, 3)
+            : savedItem.image
+              ? [savedItem.image]
+              : [];
           const remembered: ScannedResult = {
             source: 'saved',
             sourceLabel: lang === 'ar' ? 'محفوظ على جهازك' : 'Saved on device',
@@ -390,7 +454,9 @@ export function ScannerScreen({
             name: savedItem.name,
             brand: savedItem.brand,
             price: savedItem.price,
-            image: savedItem.image,
+            priceEstimated: false,
+            image: savedPhotos[0],
+            images: savedPhotos,
             imageFit: 'contain',
             allergen: savedItem.allergen ?? 'none',
           };
@@ -411,6 +477,7 @@ export function ScannerScreen({
             barcode: code,
             name: lang === 'ar' ? `منتج باركود ${code}` : `Item ${code}`,
             price: null,
+            priceEstimated: false,
             allergen: 'none',
           };
           setResult(unknownResult);
@@ -421,8 +488,8 @@ export function ScannerScreen({
           );
           onToast(
             lang === 'ar'
-              ? 'تم قراءة الباركود! أدخل اسمه وسعره وسيتذكره التطبيق تلقائياً.'
-              : 'Barcode read! Enter name & price and the app will remember it.',
+              ? 'تم قراءة الباركود لكن لم نعثر على بياناته تلقائياً. يمكنك إضافة اسمه وسعره بالأسفل.'
+              : 'Barcode read, but no online listing was found. You can enter its details below.',
           );
         }
       } catch {
@@ -741,37 +808,90 @@ export function ScannerScreen({
     void lookupBarcode(cleaned, false);
   };
 
+  const handleSaveEditedPrice = () => {
+    const numericPrice = Number(customPrice);
+    if (!numericPrice || numericPrice <= 0) {
+      onToast(
+        lang === 'ar' ? 'أدخل سعراً صحيحاً أكبر من صفر.' : 'Enter a valid price greater than zero.',
+      );
+      return;
+    }
+    const finalName = customName.trim() || result.name;
+    writeSavedBarcode({
+      barcode: result.barcode,
+      name: finalName,
+      price: numericPrice,
+      image: result.image,
+      images: result.images,
+      brand: result.brand,
+      allergen: result.allergen,
+    });
+    setResult((prev) => ({
+      ...prev,
+      name: finalName,
+      price: numericPrice,
+      priceEstimated: false,
+    }));
+    setEditingPrice(false);
+    onToast(
+      lang === 'ar'
+        ? `تم حفظ السعر (${numericPrice} ${currency}) لهذا المنتج.`
+        : `Saved price (${numericPrice} ${currency}) for this product.`,
+    );
+  };
+
   const handleAddResultToCart = () => {
     if (result.source === 'store' && result.price !== null) {
       onAddScannedToCart(result.name, result.price);
       return;
     }
-    const numericPrice = Number(customPrice);
-    if (!numericPrice || numericPrice <= 0) {
+
+    const editedNum = Number(customPrice);
+    const resolvedPrice =
+      editingPrice && editedNum > 0
+        ? editedNum
+        : result.price !== null && result.price > 0
+          ? result.price
+          : editedNum > 0
+            ? editedNum
+            : null;
+
+    if (resolvedPrice === null) {
+      setEditingPrice(true);
       onToast(
         lang === 'ar'
-          ? 'أدخل سعر المنتج الموجود على الرف أولاً.'
+          ? 'أدخل سعر المنتج على الرف أولاً.'
           : 'Enter the shelf price first.',
       );
       return;
     }
+
     const finalName =
-      customName.trim() ||
+      (result.source === 'unknown' ? customName.trim() : '') ||
       result.name ||
       (lang === 'ar' ? `منتج ${result.barcode}` : `Item ${result.barcode}`);
 
     writeSavedBarcode({
       barcode: result.barcode,
       name: finalName,
-      price: numericPrice,
+      price: resolvedPrice,
       image: result.image,
+      images: result.images,
       brand: result.brand,
       allergen: result.allergen,
     });
 
-    onAddScannedToCart(finalName, numericPrice);
+    onAddScannedToCart(finalName, resolvedPrice);
   };
 
+  const galleryImages = (
+    result.images && result.images.length > 0
+      ? result.images
+      : result.image
+        ? [result.image]
+        : []
+  ).slice(0, 3);
+  const currentHeroImage = galleryImages[activePhotoIdx] || galleryImages[0] || '';
   const hasConflict = dietFilter !== 'none' && result.allergen === dietFilter;
 
   return (
@@ -1061,42 +1181,76 @@ export function ScannerScreen({
         {/* Scanned Product Details Card */}
         <div className="mt-6 border-t border-[var(--border)] pt-6">
           {lookupLoading ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-sm font-semibold text-[var(--muted)]">
-              <Loader2 className="h-5 w-5 animate-spin text-[var(--primary)]" />
-              <span>
+            <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-center">
+              <Loader2 className="h-6 w-6 animate-spin text-[var(--primary)]" />
+              <span className="text-sm font-bold text-[var(--text)]">
                 {lang === 'ar'
-                  ? 'جاري البحث عن المنتج في قواعد البيانات العالمية...'
-                  : 'Searching global product databases...'}
+                  ? 'جاري جلب اسم المنتج وصوره وفوائده وسعره تلقائياً...'
+                  : 'Fetching product name, photos, benefits & price...'}
+              </span>
+              <span className="text-xs text-[var(--muted)]">
+                {lang === 'ar'
+                  ? 'نبحث في قواعد البيانات العالمية ونتائج الويب في نفس الوقت.'
+                  : 'Checking global product databases and web sources.'}
               </span>
             </div>
           ) : (
-            <div className="grid items-stretch gap-6 lg:grid-cols-12">
-              <div
-                className={`overflow-hidden rounded-2xl border border-[var(--border)] lg:col-span-5 ${
-                  result.imageFit === 'contain' ? 'bg-white p-4' : 'bg-[var(--surface-2)]'
-                }`}
-              >
-                {result.image ? (
-                  <MediaImage
-                    src={result.image}
-                    alt={result.name}
-                    fallbackLabel={result.name}
-                    className={`aspect-[4/3] h-full w-full ${
-                      result.imageFit === 'contain' ? 'object-contain' : 'object-cover'
-                    }`}
-                  />
-                ) : (
-                  <div className="flex aspect-[4/3] h-full w-full flex-col items-center justify-center gap-2 text-[var(--muted)]">
-                    <ScanLine className="h-10 w-10 opacity-40" />
-                    <span className="font-mono-num text-xs font-semibold">{result.barcode}</span>
+            <div className="grid items-start gap-6 lg:grid-cols-12">
+              {/* Product Gallery — up to 3 selectable real photos */}
+              <div className="space-y-3 lg:col-span-5">
+                <div
+                  className={`overflow-hidden rounded-2xl border border-[var(--border)] ${
+                    result.imageFit === 'contain' ? 'bg-white p-4' : 'bg-[var(--surface-2)]'
+                  }`}
+                >
+                  {currentHeroImage ? (
+                    <MediaImage
+                      src={currentHeroImage}
+                      alt={result.name}
+                      fallbackLabel={result.name}
+                      className={`aspect-[4/3] w-full ${
+                        result.imageFit === 'contain' ? 'object-contain' : 'object-cover'
+                      }`}
+                    />
+                  ) : (
+                    <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 text-[var(--muted)]">
+                      <ScanLine className="h-10 w-10 opacity-40" />
+                      <span className="font-mono-num text-xs font-semibold">{result.barcode}</span>
+                    </div>
+                  )}
+                </div>
+
+                {galleryImages.length > 1 ? (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {galleryImages.map((imgUrl, idx) => (
+                      <button
+                        key={imgUrl}
+                        type="button"
+                        onClick={() => setActivePhotoIdx(idx)}
+                        aria-label={lang === 'ar' ? `صورة المنتج ${idx + 1}` : `Product photo ${idx + 1}`}
+                        className={`overflow-hidden rounded-xl border-2 bg-white p-1.5 transition-all ${
+                          activePhotoIdx === idx
+                            ? 'border-[var(--primary)] shadow-sm'
+                            : 'border-[var(--border)] opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <MediaImage
+                          src={imgUrl}
+                          alt={`${result.name} ${idx + 1}`}
+                          fallbackLabel={`${idx + 1}`}
+                          className="aspect-square w-full object-contain"
+                        />
+                      </button>
+                    ))}
                   </div>
-                )}
+                ) : null}
               </div>
 
+              {/* Auto-Populated Product Name, Price, Benefits, Usage & Sources */}
               <div className="flex flex-col justify-between gap-5 lg:col-span-7">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="font-mono-num text-xs font-medium text-[var(--muted)]">
                         {result.source === 'store'
                           ? `${result.category ?? ''} · ${lang === 'ar' ? `ممر ${result.aisleOrder}` : `Aisle ${result.aisleOrder}`} · ${result.barcode}`
@@ -1106,15 +1260,75 @@ export function ScannerScreen({
                               ? `${result.sourceLabel ?? (lang === 'ar' ? 'محفوظ على جهازك' : 'Saved on device')} · ${result.barcode}`
                               : `${lang === 'ar' ? 'باركود ممسوح' : 'Scanned barcode'} · ${result.barcode}`}
                       </div>
-                      <h3 className="mt-1 text-2xl font-bold text-[var(--text)]">{result.name}</h3>
+                      <h3 className="mt-1 text-2xl font-bold leading-snug text-[var(--text)]">
+                        {result.name}
+                      </h3>
                     </div>
 
-                    {result.source === 'store' && result.price !== null ? (
-                      <div className="font-mono-num text-2xl font-extrabold text-[var(--primary)]">
-                        {result.price} <span className="text-sm font-semibold">{currency}</span>
+                    {result.price !== null ? (
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="font-mono-num text-2xl font-extrabold text-[var(--primary)]">
+                          {result.price} <span className="text-sm font-semibold">{currency}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] font-semibold">
+                          {result.priceEstimated ? (
+                            <span className="text-[var(--muted)]">
+                              {lang === 'ar' ? 'سعر تقريبي في مصر' : 'Est. Egypt price'}
+                            </span>
+                          ) : null}
+                          {result.source !== 'store' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomPrice(String(result.price ?? ''));
+                                setCustomName(result.name);
+                                setEditingPrice((v) => !v);
+                              }}
+                              className="inline-flex items-center gap-1 text-[var(--primary)] hover:underline"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>{lang === 'ar' ? 'تعديل السعر' : 'Edit price'}</span>
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     ) : null}
                   </div>
+
+                  {/* Optional Quick Price Edit (only when user taps Edit Price) */}
+                  {editingPrice && result.source !== 'store' && result.source !== 'unknown' ? (
+                    <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                      <label className="flex min-w-[140px] flex-1 flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+                        <span>
+                          {lang === 'ar'
+                            ? `تعديل سعر الرف (${currency})`
+                            : `Update shelf price (${currency})`}
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          step="0.5"
+                          value={customPrice}
+                          onChange={(e) => setCustomPrice(e.target.value)}
+                          className="font-mono-num rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-bold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleSaveEditedPrice}
+                        className="rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--primary-hover)]"
+                      >
+                        {lang === 'ar' ? 'حفظ' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPrice(false)}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--muted)]"
+                      >
+                        {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                      </button>
+                    </div>
+                  ) : null}
 
                   <div
                     className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold ${
@@ -1135,30 +1349,42 @@ export function ScannerScreen({
                           : `Warning: This product contains ${dietFilter === 'lactose' ? 'lactose' : 'gluten'} and conflicts with your diet filter.`
                         : result.source === 'unknown'
                           ? lang === 'ar'
-                            ? 'تم قراءة الباركود بنجاح! أدخل اسمه وسعره بالأسفل ليُحفظ تلقائياً في جهازك لأي مسح قادم.'
-                            : 'Barcode captured! Enter its name and price below so your device remembers it.'
+                            ? 'لم نعثر على هذا الباركود في القواعد العالمية أو الويب. يمكنك إدخال اسمه وسعره مرة واحدة ليُحفظ على جهازك.'
+                            : 'This barcode was not found online yet. Enter its details once to save it locally.'
                           : lang === 'ar'
                             ? 'مناسب لخياراتك الغذائية الحالية.'
                             : 'Compatible with your current dietary preferences.'}
                     </span>
                   </div>
 
-                  {result.source === 'store' ? (
-                    <>
-                      <dl className="grid gap-3 border-t border-[var(--border)] pt-4 text-sm sm:grid-cols-2">
-                        <div>
-                          <dt className="text-xs font-semibold text-[var(--muted)]">
-                            {lang === 'ar' ? 'الفوائد الغذائية' : 'Benefits'}
-                          </dt>
-                          <dd className="mt-1 leading-relaxed text-[var(--text)]">{result.benefits}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs font-semibold text-[var(--muted)]">
-                            {lang === 'ar' ? 'طريقة الاستخدام' : 'Usage'}
-                          </dt>
-                          <dd className="mt-1 leading-relaxed text-[var(--text)]">{result.usage}</dd>
-                        </div>
-                      </dl>
+                  {/* Benefits, Usage & Smart Alternative for ALL found products */}
+                  {result.source !== 'unknown' ? (
+                    <div className="space-y-4 border-t border-[var(--border)] pt-4">
+                      {result.benefits || result.usage ? (
+                        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                          {result.benefits ? (
+                            <div>
+                              <dt className="text-xs font-semibold text-[var(--muted)]">
+                                {lang === 'ar' ? 'الفوائد الغذائية والصحية' : 'Benefits'}
+                              </dt>
+                              <dd className="mt-1 leading-relaxed text-[var(--text)]">
+                                {result.benefits}
+                              </dd>
+                            </div>
+                          ) : null}
+                          {result.usage ? (
+                            <div>
+                              <dt className="text-xs font-semibold text-[var(--muted)]">
+                                {lang === 'ar' ? 'طريقة الاستخدام' : 'Usage'}
+                              </dt>
+                              <dd className="mt-1 leading-relaxed text-[var(--text)]">
+                                {result.usage}
+                              </dd>
+                            </div>
+                          ) : null}
+                        </dl>
+                      ) : null}
+
                       {result.alt ? (
                         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm">
                           <span className="font-bold text-[var(--primary)]">
@@ -1167,9 +1393,7 @@ export function ScannerScreen({
                           <span className="text-[var(--text)]">{result.alt}</span>
                         </div>
                       ) : null}
-                    </>
-                  ) : (
-                    <div className="space-y-3 border-t border-[var(--border)] pt-4">
+
                       {result.ingredients ? (
                         <div className="text-xs leading-relaxed text-[var(--muted)]">
                           <strong className="text-[var(--text)]">
@@ -1178,6 +1402,60 @@ export function ScannerScreen({
                           {result.ingredients}
                         </div>
                       ) : null}
+
+                      {result.sources && result.sources.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+                          <span className="font-semibold">
+                            {lang === 'ar' ? 'المصادر:' : 'Sources:'}
+                          </span>
+                          {result.sources.map((src) => (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 font-medium text-[var(--primary)] hover:underline"
+                            >
+                              <span className="max-w-[160px] truncate">
+                                {src.title || (() => {
+                                  try {
+                                    return new URL(src.url).hostname;
+                                  } catch {
+                                    return src.url;
+                                  }
+                                })()}
+                              </span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {/* Only ask for price inline if external DB found product without any price estimate */}
+                      {result.price === null ? (
+                        <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                          <label className="flex min-w-[160px] flex-1 flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+                            <span>
+                              {lang === 'ar'
+                                ? `لم يتوفر سعر تلقائي — أدخل سعر الرف (${currency})`
+                                : `No auto price — enter shelf price (${currency})`}
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              step="0.5"
+                              value={customPrice}
+                              onChange={(e) => setCustomPrice(e.target.value)}
+                              placeholder={lang === 'ar' ? 'مثال: 45' : 'e.g., 45'}
+                              className="font-mono-num rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-bold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                            />
+                          </label>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    /* Fallback manual inputs ONLY when barcode is completely absent from global DB & web search */
+                    <div className="space-y-3 border-t border-[var(--border)] pt-4">
                       <div className="grid gap-2.5 sm:grid-cols-2">
                         <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
                           <span>{lang === 'ar' ? 'اسم المنتج' : 'Product name'}</span>

@@ -154,6 +154,9 @@ interface OpenFactsProduct {
   brands?: string;
   quantity?: string;
   image_front_url?: string;
+  image_front_small_url?: string;
+  image_ingredients_url?: string;
+  image_nutrition_url?: string;
   image_url?: string;
   ingredients_text_ar?: string;
   ingredients_text?: string;
@@ -163,6 +166,32 @@ interface OpenFactsProduct {
   nutriments?: {
     'energy-kcal_100g'?: number;
   };
+}
+
+interface BarcodeLookupPayload {
+  found: boolean;
+  sourceLabel?: string;
+  barcode: string;
+  name?: string;
+  nameAr?: string;
+  nameEn?: string;
+  brand?: string;
+  category?: string;
+  quantity?: string;
+  image?: string;
+  images?: string[];
+  ingredients?: string;
+  benefitsAr?: string;
+  benefitsEn?: string;
+  usageAr?: string;
+  usageEn?: string;
+  altAr?: string;
+  altEn?: string;
+  estimatedPriceEgp?: number | null;
+  priceEstimated?: boolean;
+  allergen?: 'none' | 'lactose' | 'gluten';
+  caloriesPerServing?: string;
+  sources?: { url: string; title?: string }[];
 }
 
 function detectAllergen(p: OpenFactsProduct): 'none' | 'lactose' | 'gluten' {
@@ -198,6 +227,20 @@ function detectAllergen(p: OpenFactsProduct): 'none' | 'lactose' | 'gluten' {
   return 'none';
 }
 
+function uniqueImages(list: (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const clean = typeof item === 'string' ? item.trim() : '';
+    if (clean && /^https?:\/\//i.test(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 async function fetchJsonWithTimeout(url: string, timeoutMs = 5500): Promise<unknown | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -219,9 +262,9 @@ async function queryOpenFacts(
   host: string,
   sourceLabel: string,
   candidates: string[],
-): Promise<Record<string, unknown> | null> {
+): Promise<BarcodeLookupPayload | null> {
   for (const candidate of candidates) {
-    const url = `https://${host}/api/v2/product/${encodeURIComponent(candidate)}.json?fields=product_name_ar,product_name,product_name_en,product_name_fr,generic_name_ar,generic_name,brands,quantity,image_front_url,image_url,ingredients_text_ar,ingredients_text,ingredients_text_en,allergens_tags,categories,nutriments`;
+    const url = `https://${host}/api/v2/product/${encodeURIComponent(candidate)}.json?fields=product_name_ar,product_name,product_name_en,product_name_fr,generic_name_ar,generic_name,brands,quantity,image_front_url,image_front_small_url,image_ingredients_url,image_nutrition_url,image_url,ingredients_text_ar,ingredients_text,ingredients_text_en,allergens_tags,categories,nutriments`;
     const data = (await fetchJsonWithTimeout(url, 5500)) as {
       status?: number;
       product?: OpenFactsProduct;
@@ -240,15 +283,25 @@ async function queryOpenFacts(
         '';
       if (!name.trim()) continue;
       const kcal = p.nutriments?.['energy-kcal_100g'];
+      const images = uniqueImages([
+        p.image_front_url,
+        p.image_url,
+        p.image_ingredients_url,
+        p.image_nutrition_url,
+        p.image_front_small_url,
+      ]);
       return {
         found: true,
         sourceLabel,
         barcode: candidate,
         name: name.trim(),
+        nameAr: p.product_name_ar?.trim() || name.trim(),
+        nameEn: p.product_name_en?.trim() || p.product_name?.trim() || name.trim(),
         brand: p.brands || '',
         category: p.categories ? p.categories.split(',')[0].trim() : '',
         quantity: p.quantity || '',
-        image: p.image_front_url || p.image_url || '',
+        image: images[0] || '',
+        images,
         ingredients: (p.ingredients_text_ar || p.ingredients_text || p.ingredients_text_en || '').slice(0, 600),
         allergen: detectAllergen(p),
         caloriesPerServing: typeof kcal === 'number' ? `${Math.round(kcal)} kcal / 100g` : '',
@@ -258,6 +311,176 @@ async function queryOpenFacts(
   return null;
 }
 
+/** Search Open Food Facts by product name to fetch up to 3 authentic product photos when barcode lookup missed */
+async function searchOpenFactsPhotos(query: string): Promise<string[]> {
+  const cleaned = query.trim().slice(0, 80);
+  if (!cleaned) return [];
+  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(cleaned)}&search_simple=1&action=process&json=1&page_size=4&fields=image_front_url,image_url`;
+  const data = (await fetchJsonWithTimeout(url, 4500)) as {
+    products?: { image_front_url?: string; image_url?: string }[];
+  } | null;
+  if (!Array.isArray(data?.products)) return [];
+  return uniqueImages(data.products.map((item) => item.image_front_url || item.image_url));
+}
+
+function safeParseJsonObject(raw: string): Record<string, unknown> | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function enrichProductWithGemini(base: BarcodeLookupPayload): Promise<BarcodeLookupPayload> {
+  if (!process.env.GEMINI_API_KEY) return base;
+  try {
+    const prompt = [
+      `Barcode: ${base.barcode}`,
+      `Product name: ${base.name}`,
+      base.brand ? `Brand: ${base.brand}` : '',
+      base.quantity ? `Size: ${base.quantity}` : '',
+      base.category ? `Category: ${base.category}` : '',
+      base.ingredients ? `Ingredients: ${base.ingredients.slice(0, 400)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction:
+        'You are a supermarket product specialist in Egypt. Given product details, return accurate Egyptian Arabic and English product info plus a realistic current supermarket price estimate in Egyptian Pounds (EGP, integer > 0). Be concise, factual, and helpful. Never fabricate medical claims.',
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            nameAr: { type: 'string' },
+            nameEn: { type: 'string' },
+            benefitsAr: { type: 'string' },
+            benefitsEn: { type: 'string' },
+            usageAr: { type: 'string' },
+            usageEn: { type: 'string' },
+            altAr: { type: 'string' },
+            altEn: { type: 'string' },
+            estimatedPriceEgp: { type: 'number' },
+            caloriesPerServing: { type: 'string' },
+            allergen: { type: 'string', enum: ['none', 'lactose', 'gluten'] },
+          },
+          required: ['nameAr', 'benefitsAr', 'benefitsEn', 'usageAr', 'usageEn', 'estimatedPriceEgp', 'allergen'],
+        },
+      },
+      store: false,
+    });
+
+    const parsed = safeParseJsonObject(interaction.output_text || '');
+    if (!parsed) return base;
+
+    const priceNum = Number(parsed.estimatedPriceEgp);
+    const allergenVal =
+      parsed.allergen === 'lactose' || parsed.allergen === 'gluten' ? parsed.allergen : base.allergen ?? 'none';
+
+    return {
+      ...base,
+      nameAr: typeof parsed.nameAr === 'string' && parsed.nameAr.trim() ? parsed.nameAr.trim() : base.nameAr,
+      nameEn: typeof parsed.nameEn === 'string' && parsed.nameEn.trim() ? parsed.nameEn.trim() : base.nameEn,
+      benefitsAr: typeof parsed.benefitsAr === 'string' ? parsed.benefitsAr.trim() : base.benefitsAr,
+      benefitsEn: typeof parsed.benefitsEn === 'string' ? parsed.benefitsEn.trim() : base.benefitsEn,
+      usageAr: typeof parsed.usageAr === 'string' ? parsed.usageAr.trim() : base.usageAr,
+      usageEn: typeof parsed.usageEn === 'string' ? parsed.usageEn.trim() : base.usageEn,
+      altAr: typeof parsed.altAr === 'string' ? parsed.altAr.trim() : base.altAr,
+      altEn: typeof parsed.altEn === 'string' ? parsed.altEn.trim() : base.altEn,
+      estimatedPriceEgp: Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum) : null,
+      priceEstimated: Number.isFinite(priceNum) && priceNum > 0,
+      caloriesPerServing:
+        base.caloriesPerServing ||
+        (typeof parsed.caloriesPerServing === 'string' ? parsed.caloriesPerServing.trim() : ''),
+      allergen: base.allergen && base.allergen !== 'none' ? base.allergen : allergenVal,
+    };
+  } catch (err) {
+    console.error('Gemini product enrichment error:', err instanceof Error ? err.message : err);
+    return base;
+  }
+}
+
+async function lookupUnknownBarcodeWithSearch(code: string): Promise<BarcodeLookupPayload | null> {
+  if (!process.env.GEMINI_API_KEY) return null;
+  try {
+    const isEgyptian = code.startsWith('622');
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Look up retail product barcode "${code}"${isEgyptian ? ' (Egyptian GS1 prefix 622)' : ''}. Find the exact product name, brand, package size, price in EGP if found online (or realistic Egypt market estimate), practical benefits, usage tip, ingredients if known, smart alternative, and allergen (none/lactose/gluten). Return ONLY a single valid JSON object with keys: found (boolean), nameAr (string), nameEn (string), brand (string), category (string), quantity (string), ingredients (string), benefitsAr (string), benefitsEn (string), usageAr (string), usageEn (string), altAr (string), altEn (string), estimatedPriceEgp (number), caloriesPerServing (string), allergen ("none"|"lactose"|"gluten"). If the barcode cannot be reliably identified, set found to false.`,
+      tools: [{ type: 'google_search' }],
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+
+    const parsed = safeParseJsonObject(interaction.output_text || '');
+    if (!parsed || parsed.found !== true) return null;
+
+    const nameAr = typeof parsed.nameAr === 'string' ? parsed.nameAr.trim() : '';
+    const nameEn = typeof parsed.nameEn === 'string' ? parsed.nameEn.trim() : '';
+    const name = nameAr || nameEn;
+    if (!name) return null;
+
+    const sources: { url: string; title?: string }[] = [];
+    for (const step of interaction.steps ?? []) {
+      if (step.type === 'model_output') {
+        for (const block of step.content ?? []) {
+          if (block.type === 'text') {
+            for (const ann of block.annotations ?? []) {
+              if (ann.type === 'url_citation' && ann.url) {
+                sources.push({ url: ann.url, title: ann.title });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const photos = await searchOpenFactsPhotos(nameEn || nameAr);
+    const priceNum = Number(parsed.estimatedPriceEgp);
+
+    return {
+      found: true,
+      sourceLabel: 'Google Search · Smart Lookup',
+      barcode: code,
+      name,
+      nameAr: nameAr || name,
+      nameEn: nameEn || name,
+      brand: typeof parsed.brand === 'string' ? parsed.brand.trim() : '',
+      category: typeof parsed.category === 'string' ? parsed.category.trim() : '',
+      quantity: typeof parsed.quantity === 'string' ? parsed.quantity.trim() : '',
+      image: photos[0] || '',
+      images: photos,
+      ingredients: typeof parsed.ingredients === 'string' ? parsed.ingredients.trim().slice(0, 500) : '',
+      benefitsAr: typeof parsed.benefitsAr === 'string' ? parsed.benefitsAr.trim() : '',
+      benefitsEn: typeof parsed.benefitsEn === 'string' ? parsed.benefitsEn.trim() : '',
+      usageAr: typeof parsed.usageAr === 'string' ? parsed.usageAr.trim() : '',
+      usageEn: typeof parsed.usageEn === 'string' ? parsed.usageEn.trim() : '',
+      altAr: typeof parsed.altAr === 'string' ? parsed.altAr.trim() : '',
+      altEn: typeof parsed.altEn === 'string' ? parsed.altEn.trim() : '',
+      estimatedPriceEgp: Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum) : null,
+      priceEstimated: Number.isFinite(priceNum) && priceNum > 0,
+      caloriesPerServing:
+        typeof parsed.caloriesPerServing === 'string' ? parsed.caloriesPerServing.trim() : '',
+      allergen:
+        parsed.allergen === 'lactose' || parsed.allergen === 'gluten' ? parsed.allergen : 'none',
+      sources: sources.slice(0, 3),
+    };
+  } catch (err) {
+    console.error('Gemini barcode search error:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 app.get('/api/barcode/:code', async (req, res) => {
   const code = String(req.params.code || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 32);
   if (!code || code.length < 3) {
@@ -265,58 +488,71 @@ app.get('/api/barcode/:code', async (req, res) => {
     return;
   }
 
-  // Try exact code plus EAN-13 <-> UPC-A zero-padded/stripped forms
   const candidates = [code];
   if (/^\d{12}$/.test(code)) candidates.push(`0${code}`);
   if (/^0\d{12}$/.test(code)) candidates.push(code.slice(1));
 
   try {
-    // Query all 3 Open*Facts databases in parallel for fast global coverage (food, beauty, household)
+    // 1) Parallel global barcode database lookup (Food, Beauty, Household Products)
     const [food, beauty, products] = await Promise.all([
       queryOpenFacts('world.openfoodfacts.org', 'Open Food Facts', candidates),
       queryOpenFacts('world.openbeautyfacts.org', 'Open Beauty Facts', candidates),
       queryOpenFacts('world.openproductsfacts.org', 'Open Products Facts', candidates),
     ]);
 
-    const match = food || beauty || products;
+    let match: BarcodeLookupPayload | null = food || beauty || products;
+
+    // 2) Fallback to UPCitemdb trial for retail/general items
+    if (!match) {
+      for (const candidate of candidates) {
+        const upcData = (await fetchJsonWithTimeout(
+          `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(candidate)}`,
+          4000,
+        )) as {
+          code?: string;
+          items?: {
+            title?: string;
+            brand?: string;
+            category?: string;
+            description?: string;
+            images?: string[];
+          }[];
+        } | null;
+
+        const item = upcData?.code === 'OK' ? upcData.items?.[0] : undefined;
+        if (item?.title) {
+          const images = uniqueImages(item.images ?? []);
+          match = {
+            found: true,
+            sourceLabel: 'UPC Global Database',
+            barcode: code,
+            name: item.title.trim(),
+            nameAr: item.title.trim(),
+            nameEn: item.title.trim(),
+            brand: item.brand || '',
+            category: item.category || '',
+            image: images[0] || '',
+            images,
+            ingredients: (item.description || '').slice(0, 400),
+            allergen: 'none',
+          };
+          break;
+        }
+      }
+    }
+
+    // 3) If found in Open*Facts/UPC, auto-enrich benefits, usage, alternative & EGP price estimate
     if (match) {
-      res.json({ ...match, barcode: code });
+      const enriched = await enrichProductWithGemini({ ...match, barcode: code });
+      res.json(enriched);
       return;
     }
 
-    // Gentle fallback to UPCitemdb trial for retail/electronics/general goods
-    for (const candidate of candidates) {
-      const upcData = (await fetchJsonWithTimeout(
-        `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(candidate)}`,
-        4500,
-      )) as {
-        code?: string;
-        items?: {
-          title?: string;
-          brand?: string;
-          category?: string;
-          description?: string;
-          images?: string[];
-        }[];
-      } | null;
-
-      const item = upcData?.code === 'OK' ? upcData.items?.[0] : undefined;
-      if (item?.title) {
-        res.json({
-          found: true,
-          sourceLabel: 'UPC Global Database',
-          barcode: code,
-          name: item.title.trim(),
-          brand: item.brand || '',
-          category: item.category || '',
-          quantity: '',
-          image: item.images?.[0] || '',
-          ingredients: (item.description || '').slice(0, 400),
-          allergen: 'none',
-          caloriesPerServing: '',
-        });
-        return;
-      }
+    // 4) If not found in static databases (e.g. local Egyptian 622... barcodes), search the web via Gemini
+    const webMatch = await lookupUnknownBarcodeWithSearch(code);
+    if (webMatch) {
+      res.json(webMatch);
+      return;
     }
 
     res.json({ found: false, barcode: code });
