@@ -1,0 +1,480 @@
+import {
+  Award,
+  Calculator,
+  Compass,
+  Headphones,
+  Home,
+  ListChecks,
+  MessageSquareText,
+  ScanLine,
+  SlidersHorizontal,
+  UtensilsCrossed,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AdminScreen } from './components/screens/AdminScreen';
+import { AssistantScreen } from './components/screens/AssistantScreen';
+import { BudgetScreen } from './components/screens/BudgetScreen';
+import { LoyaltyScreen } from './components/screens/LoyaltyScreen';
+import { MapScreen } from './components/screens/MapScreen';
+import { MealsScreen } from './components/screens/MealsScreen';
+import { NotesScreen } from './components/screens/NotesScreen';
+import { ScannerScreen } from './components/screens/ScannerScreen';
+import { WelcomeScreen } from './components/screens/WelcomeScreen';
+import { AUDIO_MODES, TEXT, THEMES } from './data/storeData';
+import {
+  AudioModeId,
+  CartItem,
+  ChatMessage,
+  DietFilter,
+  Lang,
+  NoteItem,
+  ScreenId,
+  ThemeId,
+} from './types';
+
+const STORAGE_KEY = 'fathalla_smart_cart_v1';
+
+interface SavedState {
+  budget: number;
+  cart: CartItem[];
+  notes: NoteItem[];
+  points: number;
+  scanCount: number;
+  challengeClaimed: boolean;
+  theme: ThemeId;
+  seniorMode: boolean;
+  audioMode: AudioModeId;
+  lang: Lang;
+  dietFilter: DietFilter;
+}
+
+const DEFAULT_NOTES: NoteItem[] = [
+  { id: 'n1', text: 'لبن', done: false },
+  { id: 'n2', text: 'زيت', done: false },
+  { id: 'n3', text: 'رز', done: false },
+];
+
+function loadSaved(): Partial<SavedState> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<SavedState>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export default function App() {
+  const saved = useRef(loadSaved()).current;
+
+  const [screen, setScreen] = useState<ScreenId>('welcome');
+  const [lang, setLang] = useState<Lang>(saved.lang === 'en' ? 'en' : 'ar');
+  const [theme, setTheme] = useState<ThemeId>(
+    saved.theme && ['default', 'ramadan', 'eid', 'christmas'].includes(saved.theme)
+      ? saved.theme
+      : 'default',
+  );
+  const [seniorMode, setSeniorMode] = useState<boolean>(Boolean(saved.seniorMode));
+  const [audioMode, setAudioMode] = useState<AudioModeId>(
+    saved.audioMode && ['offers', 'music', 'bluetooth', 'muted'].includes(saved.audioMode)
+      ? saved.audioMode
+      : 'offers',
+  );
+
+  const [budget, setBudget] = useState<number>(
+    typeof saved.budget === 'number' && saved.budget >= 50 ? saved.budget : 1000,
+  );
+  const [cart, setCart] = useState<CartItem[]>(Array.isArray(saved.cart) ? saved.cart : []);
+  const [notes, setNotes] = useState<NoteItem[]>(
+    Array.isArray(saved.notes) && saved.notes.length > 0 ? saved.notes : DEFAULT_NOTES,
+  );
+  const [points, setPoints] = useState<number>(typeof saved.points === 'number' ? saved.points : 120);
+  const [scanCount, setScanCount] = useState<number>(
+    typeof saved.scanCount === 'number' ? saved.scanCount : 0,
+  );
+  const [challengeClaimed, setChallengeClaimed] = useState<boolean>(Boolean(saved.challengeClaimed));
+  const [dietFilter, setDietFilter] = useState<DietFilter>(
+    saved.dietFilter && ['none', 'lactose', 'gluten'].includes(saved.dietFilter)
+      ? saved.dietFilter
+      : 'none',
+  );
+  const [scannedIndex, setScannedIndex] = useState<number>(0);
+  const [mapSearch, setMapSearch] = useState<string>('');
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome-bot',
+      role: 'bot',
+      text: 'أهلاً بك في فتح الله ماركت! اسألني عن مكان أي منتج، عروض اليوم، السعرات الحرارية، أو حالة ميزانيتك.',
+    },
+  ]);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
+  };
+
+  useEffect(() => {
+    document.body.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    document.body.classList.toggle('senior-mode', seniorMode);
+  }, [seniorMode]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  useEffect(() => {
+    const payload: SavedState = {
+      budget,
+      cart,
+      notes,
+      points,
+      scanCount,
+      challengeClaimed,
+      theme,
+      seniorMode,
+      audioMode,
+      lang,
+      dietFilter,
+    };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [budget, cart, notes, points, scanCount, challengeClaimed, theme, seniorMode, audioMode, lang, dietFilter]);
+
+  const copy = TEXT[lang];
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  const activeAudio = AUDIO_MODES.find((m) => m.id === audioMode) ?? AUDIO_MODES[0];
+
+  const handleAddItem = (name: string, price: number, source: 'manual' | 'scan' | 'offer' = 'manual') => {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.name === name && i.price === price);
+      if (existing) {
+        return prev.map((i) => (i.id === existing.id ? { ...i, qty: i.qty + 1 } : i));
+      }
+      return [...prev, { id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, price, qty: 1, source }];
+    });
+    showToast(lang === 'ar' ? `تمت إضافة "${name}" إلى العربة.` : `Added "${name}" to cart.`);
+  };
+
+  const handleUpdateQty = (id: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((i) => (i.id === id ? { ...i, qty: i.qty + delta } : i))
+        .filter((i) => i.qty > 0),
+    );
+  };
+
+  const handleRemoveItem = (id: string) => {
+    setCart((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const handleAddNote = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setNotes((prev) => {
+      if (prev.some((n) => n.text.toLowerCase() === clean.toLowerCase() && !n.done)) {
+        return prev;
+      }
+      return [...prev, { id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: clean, done: false }];
+    });
+    showToast(lang === 'ar' ? `أُضيف "${clean}" إلى قائمة التسوق.` : `Added "${clean}" to notes.`);
+  };
+
+  const handleAddIngredientsToNotes = (items: string[]) => {
+    setNotes((prev) => {
+      const existing = new Set(prev.filter((n) => !n.done).map((n) => n.text.toLowerCase()));
+      const additions = items
+        .filter((item) => !existing.has(item.toLowerCase()))
+        .map((item, idx) => ({
+          id: `n-${Date.now()}-${idx}`,
+          text: item,
+          done: false,
+        }));
+      return [...prev, ...additions];
+    });
+    showToast(
+      lang === 'ar'
+        ? 'تمت إضافة مكونات الوجبة إلى قائمة التسوق.'
+        : 'Meal ingredients added to shopping notes.',
+    );
+  };
+
+  const handleToggleLang = () => {
+    const next: Lang = lang === 'ar' ? 'en' : 'ar';
+    setLang(next);
+    showToast(next === 'ar' ? 'تم التحويل إلى العربية.' : 'Switched to English.');
+  };
+
+  const handleScanProduct = (index: number) => {
+    setScannedIndex(index);
+  };
+
+  const handleBroadcastTheme = (nextTheme: ThemeId) => {
+    setTheme(nextTheme);
+    const label = THEMES.find((t) => t.id === nextTheme);
+    showToast(
+      lang === 'ar'
+        ? `تم تعميم ثيم "${label?.labelAr ?? ''}" على جميع العربات.`
+        : `Broadcasted "${label?.labelEn ?? ''}" theme to all carts.`,
+    );
+  };
+
+  const navItems: { id: ScreenId; label: string; icon: typeof Home; count?: number }[] = [
+    { id: 'welcome', label: copy.nav.welcome, icon: Home },
+    { id: 'map', label: copy.nav.map, icon: Compass },
+    { id: 'calc', label: copy.nav.calc, icon: Calculator, count: cartCount },
+    { id: 'notes', label: copy.nav.notes, icon: ListChecks },
+    { id: 'meals', label: copy.nav.meals, icon: UtensilsCrossed },
+    { id: 'scan', label: copy.nav.scan, icon: ScanLine },
+    { id: 'ai', label: copy.nav.ai, icon: MessageSquareText },
+    { id: 'loyalty', label: copy.nav.loyalty, icon: Award },
+    { id: 'admin', label: copy.nav.admin, icon: SlidersHorizontal },
+  ];
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
+      <header
+        className="flex flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-xs lg:px-6"
+        style={{ backgroundColor: 'var(--topbar-bg)', color: 'var(--topbar-text)' }}
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="font-mono-num whitespace-nowrap font-semibold">
+            {copy.cartTag}
+          </span>
+          <span aria-hidden="true" className="hidden opacity-40 sm:inline">·</span>
+          <span className="hidden whitespace-nowrap opacity-90 sm:inline">{copy.wifi}</span>
+          <span aria-hidden="true" className="hidden opacity-40 md:inline">·</span>
+          <span className="hidden items-center gap-1.5 whitespace-nowrap opacity-90 md:inline-flex">
+            <Headphones className="h-3.5 w-3.5" />
+            {copy.audioPrefix} {lang === 'ar' ? activeAudio.labelAr : activeAudio.labelEn}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Theme"
+            value={theme}
+            onChange={(e) => setTheme(e.target.value as ThemeId)}
+            className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/50"
+          >
+            {THEMES.map((t) => (
+              <option key={t.id} value={t.id} className="text-slate-900">
+                {lang === 'ar' ? t.labelAr : t.labelEn}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setSeniorMode((s) => !s);
+              showToast(
+                lang === 'ar'
+                  ? seniorMode
+                    ? 'تم إيقاف وضع كبار السن.'
+                    : 'تم تفعيل وضع كبار السن (خط أوضح).'
+                  : seniorMode
+                    ? 'Senior mode turned off.'
+                    : 'Senior mode enabled (larger text).',
+              );
+            }}
+            className={`whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              seniorMode
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-slate-950'
+                : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            {copy.seniorMode}
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleLang}
+            className="whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+          >
+            {copy.langSwitch}
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <aside className="border-b border-[var(--border)] bg-[var(--surface)] lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-e">
+          <div className="hidden border-b border-[var(--border)] px-5 py-5 lg:block">
+            <h1 className="text-lg font-extrabold tracking-tight text-[var(--primary)]">
+              {copy.brand}
+            </h1>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">{copy.branch}</p>
+          </div>
+
+          <nav className="flex gap-1 overflow-x-auto p-2.5 lg:flex-col lg:gap-1 lg:p-3" aria-label="Primary">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = screen === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setScreen(item.id)}
+                  className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors lg:w-full ${
+                    active
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {typeof item.count === 'number' && item.count > 0 ? (
+                    <span
+                      className={`font-mono-num ms-auto rounded-md px-1.5 py-0.5 text-xs font-bold ${
+                        active ? 'bg-white/20 text-white' : 'bg-[var(--accent-soft)] text-slate-950'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <main className="min-w-0 flex-1 p-4 lg:p-6">
+          <div className="mx-auto max-w-6xl">
+            {screen === 'welcome' ? (
+              <WelcomeScreen
+                lang={lang}
+                audioMode={audioMode}
+                onSetAudio={(mode) => {
+                  setAudioMode(mode);
+                  const found = AUDIO_MODES.find((m) => m.id === mode);
+                  showToast(
+                    lang === 'ar'
+                      ? `تم ضبط الصوت على: ${found?.labelAr ?? ''}`
+                      : `Audio switched to: ${found?.labelEn ?? ''}`,
+                  );
+                }}
+                onNavigate={setScreen}
+                onHighlightZone={(key) => setMapSearch(key)}
+                onAddToCart={(name, price) => handleAddItem(name, price, 'offer')}
+              />
+            ) : null}
+
+            {screen === 'map' ? (
+              <MapScreen
+                lang={lang}
+                notes={notes}
+                searchKey={mapSearch}
+                onSearchKeyChange={setMapSearch}
+                onAddToCart={handleAddItem}
+                onToast={showToast}
+                onNavigate={setScreen}
+              />
+            ) : null}
+
+            {screen === 'calc' ? (
+              <BudgetScreen
+                lang={lang}
+                budget={budget}
+                cart={cart}
+                onBudgetChange={setBudget}
+                onAddItem={handleAddItem}
+                onUpdateQty={handleUpdateQty}
+                onRemoveItem={handleRemoveItem}
+                onClearCart={() => {
+                  setCart([]);
+                  showToast(lang === 'ar' ? 'تم تفريغ العربة.' : 'Cart cleared.');
+                }}
+                onToast={showToast}
+              />
+            ) : null}
+
+            {screen === 'notes' ? (
+              <NotesScreen
+                lang={lang}
+                notes={notes}
+                onAddNote={handleAddNote}
+                onToggleNote={(id) =>
+                  setNotes((prev) =>
+                    prev.map((n) => (n.id === id ? { ...n, done: !n.done } : n)),
+                  )
+                }
+                onRemoveNote={(id) => setNotes((prev) => prev.filter((n) => n.id !== id))}
+                onClearDone={() => setNotes((prev) => prev.filter((n) => !n.done))}
+                onNavigate={setScreen}
+              />
+            ) : null}
+
+            {screen === 'meals' ? (
+              <MealsScreen lang={lang} onAddIngredientsToNotes={handleAddIngredientsToNotes} />
+            ) : null}
+
+            {screen === 'scan' ? (
+              <ScannerScreen
+                lang={lang}
+                dietFilter={dietFilter}
+                selectedIndex={scannedIndex}
+                onDietFilterChange={setDietFilter}
+                onScanProduct={handleScanProduct}
+                onRecordScan={() => setScanCount((c) => c + 1)}
+                onAddScannedToCart={(name, price) => handleAddItem(name, price, 'scan')}
+                onToast={showToast}
+              />
+            ) : null}
+
+            {screen === 'ai' ? (
+              <AssistantScreen
+                lang={lang}
+                budget={budget}
+                cart={cart}
+                notes={notes}
+                messages={messages}
+                onMessagesChange={setMessages}
+              />
+            ) : null}
+
+            {screen === 'loyalty' ? (
+              <LoyaltyScreen
+                lang={lang}
+                points={points}
+                scanCount={scanCount}
+                challengeClaimed={challengeClaimed}
+                cart={cart}
+                onClaimChallenge={() => {
+                  if (challengeClaimed) return;
+                  setChallengeClaimed(true);
+                  setPoints((p) => p + 50);
+                  showToast(
+                    lang === 'ar'
+                      ? 'تمت إضافة 50 نقطة وتفعيل خصم 5%.'
+                      : 'Added 50 points and activated 5% discount.',
+                  );
+                }}
+              />
+            ) : null}
+
+            {screen === 'admin' ? (
+              <AdminScreen lang={lang} theme={theme} onBroadcastTheme={handleBroadcastTheme} />
+            ) : null}
+          </div>
+        </main>
+      </div>
+
+      {toastMsg ? (
+        <div
+          role="status"
+          className={`fixed bottom-5 z-50 max-w-sm rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-lg ${
+            lang === 'ar' ? 'left-5' : 'right-5'
+          }`}
+        >
+          {toastMsg}
+        </div>
+      ) : null}
+    </div>
+  );
+}

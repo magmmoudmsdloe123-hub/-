@@ -1,0 +1,6 @@
+{
+  "name": "التسوق الممتع — فتح الله ماركت",
+  "description": "تجربة تسوق ذكية داخل فروع فتح الله ماركت تجمع بين الخريطة التفاعلية، ضبط الميزانية، الماسح الضوئي، والمساعد الذكي.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

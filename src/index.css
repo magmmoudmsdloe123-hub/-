@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f4f6f7;
+  --surface: #ffffff;
+  --surface-2: #f1f4f6;
+  --text: #0f172a;
+  --muted: #526071;
+  --primary: #0f766e;
+  --primary-hover: #0d625c;
+  --primary-soft: #e6f4f2;
+  --accent: #d97706;
+  --accent-soft: #fef3c7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --border: #dfe5ea;
+  --topbar-bg: #0f172a;
+  --topbar-text: #f1f5f9;
+  --font-scale: 1;
+}
+
+body[data-theme="ramadan"] {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --surface-2: #ebf2ee;
+  --primary: #14532d;
+  --primary-hover: #0f3f22;
+  --primary-soft: #e3f1e8;
+  --accent: #ca8a04;
+  --accent-soft: #fef9c3;
+  --border: #d4dfd8;
+  --topbar-bg: #0c2918;
+}
+
+body[data-theme="eid"] {
+  --bg: #f8f5fb;
+  --surface: #ffffff;
+  --surface-2: #f2ecf8;
+  --primary: #6d28d9;
+  --primary-hover: #5b21b6;
+  --primary-soft: #ede9fe;
+  --accent: #be185d;
+  --accent-soft: #fce7f3;
+  --border: #e1d7ee;
+  --topbar-bg: #261247;
+}
+
+body[data-theme="christmas"] {
+  --bg: #f9f5f5;
+  --surface: #ffffff;
+  --surface-2: #f3ebeb;
+  --primary: #991b1b;
+  --primary-hover: #7f1d1d;
+  --primary-soft: #fee2e2;
+  --accent: #166534;
+  --accent-soft: #dcfce7;
+  --border: #e6d8d8;
+  --topbar-bg: #3b0d0d;
+}
+
+body.senior-mode {
+  --font-scale: 1.18;
+  --border: #94a3b8;
+}
+
+@layer base {
+  html {
+    font-size: calc(16px * var(--font-scale));
+    background-color: var(--bg);
+    color: var(--text);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: "IBM Plex Sans Arabic", "Cairo", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: "Cairo", "IBM Plex Sans Arabic", sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", "IBM Plex Sans Arabic", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.screen-enter {
+  animation: screenFade 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes screenFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.map-route-line {
+  fill: none;
+  stroke: #dc2626;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 10 8;
+  animation: routeDash 1s linear infinite;
+}
+
+@keyframes routeDash {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter {
+    animation: none;
+  }
+  .map-route-line {
+    animation: none;
+  }
+}
