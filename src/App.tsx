@@ -1,5 +1,6 @@
 import {
   Award,
+  BatteryMedium,
   Calculator,
   Compass,
   Frame,
@@ -8,8 +9,10 @@ import {
   ListChecks,
   Lock,
   MessageSquareText,
+  Moon,
   ScanLine,
   SlidersHorizontal,
+  Sun,
   UtensilsCrossed,
   WifiOff,
 } from 'lucide-react';
@@ -26,7 +29,7 @@ import { MealsScreen } from './components/screens/MealsScreen';
 import { NotesScreen } from './components/screens/NotesScreen';
 import { ScannerScreen } from './components/screens/ScannerScreen';
 import { WelcomeScreen } from './components/screens/WelcomeScreen';
-import { APP_LOGO_PATH, AUDIO_MODES, TEXT, THEMES } from './data/storeData';
+import { APP_LOGO_PATH, AUDIO_MODES, PALETTES, TEXT, THEMES } from './data/storeData';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   AudioModeId,
@@ -35,12 +38,15 @@ import {
   DietFilter,
   Lang,
   NoteItem,
+  PaletteId,
   ScreenId,
+  SecurityStatus,
+  SilentAlert,
   ThemeId,
 } from './types';
 
 const STORAGE_KEY = 'fathalla_smart_cart_v1';
-const MAINTENANCE_MODE = true;
+const MAINTENANCE_MODE = false;
 
 interface SavedState {
   budget: number;
@@ -49,11 +55,14 @@ interface SavedState {
   points: number;
   scanCount: number;
   challengeClaimed: boolean;
+  palette: PaletteId;
+  darkMode: boolean;
   theme: ThemeId;
   seniorMode: boolean;
   audioMode: AudioModeId;
   lang: Lang;
   dietFilter: DietFilter;
+  silentAlerts: SilentAlert[];
 }
 
 const DEFAULT_NOTES: NoteItem[] = [
@@ -84,6 +93,16 @@ function SmartCartApp() {
 
   const [screen, setScreen] = useState<ScreenId>('welcome');
   const [lang, setLang] = useState<Lang>(saved.lang === 'en' ? 'en' : 'ar');
+  const [palette, setPalette] = useState<PaletteId>(
+    saved.palette && ['fathalla', 'modern', 'warm'].includes(saved.palette)
+      ? saved.palette
+      : 'fathalla',
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(
+    typeof saved.darkMode === 'boolean'
+      ? saved.darkMode
+      : (saved.palette as string) === 'dark',
+  );
   const [theme, setTheme] = useState<ThemeId>(
     saved.theme && ['default', 'ramadan', 'eid', 'christmas'].includes(saved.theme)
       ? saved.theme
@@ -117,6 +136,24 @@ function SmartCartApp() {
   const [mapSearch, setMapSearch] = useState<string>('');
   const [ownerUnlocked, setOwnerUnlocked] = useState<boolean>(false);
   const [ownerAutoLock, setOwnerAutoLock] = useState<boolean>(true);
+  const [countConfirmed, setCountConfirmed] = useState<boolean>(false);
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatus>('verified');
+  const [easAlertActive, setEasAlertActive] = useState<boolean>(false);
+  const [silentAlerts, setSilentAlerts] = useState<SilentAlert[]>(
+    Array.isArray(saved.silentAlerts)
+      ? saved.silentAlerts.map((a) => ({
+          ...a,
+          cartId: a.cartId || 'عربة #104',
+          aisle: a.aisle || 'ممر #3',
+          status:
+            (a.status as string) === 'resolved'
+              ? 'verified'
+              : (a.status as string) === 'open'
+                ? 'pending'
+                : a.status,
+        }))
+      : [],
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-bot',
@@ -132,6 +169,14 @@ function SmartCartApp() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
   };
+
+  useEffect(() => {
+    document.body.dataset.palette = palette;
+  }, [palette]);
+
+  useEffect(() => {
+    document.body.dataset.mode = darkMode ? 'dark' : 'light';
+  }, [darkMode]);
 
   useEffect(() => {
     document.body.dataset.theme = theme;
@@ -154,22 +199,84 @@ function SmartCartApp() {
       points,
       scanCount,
       challengeClaimed,
+      palette,
+      darkMode,
       theme,
       seniorMode,
       audioMode,
       lang,
       dietFilter,
+      silentAlerts,
     };
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota failures
     }
-  }, [budget, cart, notes, points, scanCount, challengeClaimed, theme, seniorMode, audioMode, lang, dietFilter]);
+  }, [budget, cart, notes, points, scanCount, challengeClaimed, palette, darkMode, theme, seniorMode, audioMode, lang, dietFilter, silentAlerts]);
 
   const copy = TEXT[lang];
   const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const activeAudio = AUDIO_MODES.find((m) => m.id === audioMode) ?? AUDIO_MODES[0];
+
+  // Re-require item count confirmation whenever cart quantity changes
+  const prevCartCountRef = useRef<number>(cartCount);
+  useEffect(() => {
+    if (prevCartCountRef.current !== cartCount) {
+      prevCartCountRef.current = cartCount;
+      setCountConfirmed(false);
+    }
+  }, [cartCount]);
+
+  const handleGentlePrompt = () => {
+    setSecurityStatus('review');
+    showToast(
+      lang === 'ar'
+        ? 'لم يتم رصد مسح هذا المنتج — امسحه الآن أو أرجعه للرف.'
+        : 'Item scan not detected — please scan it now or return it to the shelf.',
+    );
+  };
+
+  const handleReportSilentAlert = (reasonAr: string, reasonEn: string) => {
+    const newAlert: SilentAlert = {
+      id: `sa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      cartId: lang === 'ar' ? 'عربة #104' : 'Cart #104',
+      aisle: lang === 'ar' ? 'ممر #3' : 'Aisle #3',
+      reasonAr,
+      reasonEn,
+      itemCount: cartCount,
+      estimatedTotal: cartTotal,
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+    };
+    setSecurityStatus('alert');
+    setSilentAlerts((prev) => [newAlert, ...prev].slice(0, 20));
+    showToast(
+      lang === 'ar'
+        ? 'تم إرسال تنبيه صامت للمشرف بهدوء لمراجعة العربة.'
+        : 'Silent alert sent to supervisor for quiet review.',
+    );
+  };
+
+  const handleUpdateAlertStatus = (id: string, status: SilentAlert['status']) => {
+    setSilentAlerts((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, status } : a)),
+    );
+    if (status === 'verified') {
+      setSecurityStatus('verified');
+      showToast(lang === 'ar' ? 'تم التحقق وإعادة العربة للحالة المطابقة.' : 'Verified — cart status restored.');
+    } else if (status === 'review') {
+      setSecurityStatus('review');
+      showToast(lang === 'ar' ? 'تم تحويل التنبيه لمسار المراجعة.' : 'Alert routed to review lane.');
+    }
+  };
+
+  const handleClearAlerts = () => {
+    setSilentAlerts([]);
+    setSecurityStatus('verified');
+    showToast(lang === 'ar' ? 'تم مسح سجل تنبيهات الأمان.' : 'Silent alert log cleared.');
+  };
 
   const handleAddItem = (name: string, price: number, source: 'manual' | 'scan' | 'offer' = 'manual') => {
     setCart((prev) => {
@@ -258,6 +365,9 @@ function SmartCartApp() {
     setScanCount(0);
     setChallengeClaimed(false);
     setDietFilter('none');
+    setCountConfirmed(false);
+    setSecurityStatus('verified');
+    setEasAlertActive(false);
     showToast(
       lang === 'ar'
         ? 'تم تصفير العربة وتجهيزها لعميل جديد.'
@@ -309,6 +419,11 @@ function SmartCartApp() {
               {lang === 'ar' ? 'بدون إنترنت (أوفلاين)' : 'Offline Mode'}
             </span>
           )}
+          <span aria-hidden="true" className="hidden opacity-40 sm:inline">·</span>
+          <span className="font-mono-num hidden items-center gap-1 whitespace-nowrap opacity-90 sm:inline-flex">
+            <BatteryMedium className="h-3.5 w-3.5 text-emerald-400" />
+            88%
+          </span>
           <span aria-hidden="true" className="hidden opacity-40 md:inline">·</span>
           <span className="hidden items-center gap-1.5 whitespace-nowrap opacity-90 md:inline-flex">
             <Headphones className="h-3.5 w-3.5" />
@@ -318,6 +433,61 @@ function SmartCartApp() {
 
         <div className="flex flex-wrap items-center gap-2">
           <PWAInstallButton lang={lang} />
+          <button
+            type="button"
+            onClick={() => {
+              const next = !darkMode;
+              setDarkMode(next);
+              showToast(
+                lang === 'ar'
+                  ? next
+                    ? 'تم تفعيل الوضع الليلي المريح للعين.'
+                    : 'تم تفعيل الوضع النهاري المبهج.'
+                  : next
+                    ? 'Night mode enabled.'
+                    : 'Light mode enabled.',
+              );
+            }}
+            aria-label={lang === 'ar' ? 'تبديل الوضع الليلي' : 'Toggle night mode'}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+              darkMode
+                ? 'border-amber-300/60 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
+                : 'border-white/25 bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            {darkMode ? (
+              <Sun className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>
+              {lang === 'ar'
+                ? darkMode
+                  ? 'الوضع النهاري'
+                  : 'الوضع الليلي'
+                : darkMode
+                  ? 'Light'
+                  : 'Night'}
+            </span>
+          </button>
+          <select
+            aria-label="Color palette"
+            value={palette}
+            onChange={(e) => {
+              const next = e.target.value as PaletteId;
+              setPalette(next);
+              showToast(
+                lang === 'ar' ? 'تم تغيير باليتة الألوان.' : 'Color palette updated.',
+              );
+            }}
+            className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/50"
+          >
+            {PALETTES.map((p) => (
+              <option key={p.id} value={p.id} className="text-slate-900">
+                {lang === 'ar' ? p.labelAr : p.labelEn}
+              </option>
+            ))}
+          </select>
           <select
             aria-label="Theme"
             value={theme}
@@ -417,6 +587,7 @@ function SmartCartApp() {
             {screen === 'welcome' ? (
               <WelcomeScreen
                 lang={lang}
+                theme={theme}
                 audioMode={audioMode}
                 onSetAudio={(mode) => {
                   setAudioMode(mode);
@@ -450,12 +621,22 @@ function SmartCartApp() {
                 lang={lang}
                 budget={budget}
                 cart={cart}
+                countConfirmed={countConfirmed}
+                securityStatus={securityStatus}
+                easAlertActive={easAlertActive}
+                onConfirmChange={setCountConfirmed}
+                onGentlePrompt={handleGentlePrompt}
+                onToggleEasAlert={setEasAlertActive}
+                onReportSilentAlert={handleReportSilentAlert}
                 onBudgetChange={setBudget}
                 onAddItem={handleAddItem}
                 onUpdateQty={handleUpdateQty}
                 onRemoveItem={handleRemoveItem}
                 onClearCart={() => {
                   setCart([]);
+                  setCountConfirmed(false);
+                  setSecurityStatus('verified');
+                  setEasAlertActive(false);
                   showToast(lang === 'ar' ? 'تم تفريغ العربة.' : 'Cart cleared.');
                 }}
                 onToast={showToast}
@@ -479,7 +660,12 @@ function SmartCartApp() {
             ) : null}
 
             {screen === 'meals' ? (
-              <MealsScreen lang={lang} onAddIngredientsToNotes={handleAddIngredientsToNotes} />
+              <MealsScreen
+                lang={lang}
+                theme={theme}
+                onAddIngredientsToNotes={handleAddIngredientsToNotes}
+                onAddMealToBudget={(title, price) => handleAddItem(title, price, 'manual')}
+              />
             ) : null}
 
             {screen === 'scan' ? (
@@ -517,6 +703,13 @@ function SmartCartApp() {
                 scanCount={scanCount}
                 challengeClaimed={challengeClaimed}
                 cart={cart}
+                countConfirmed={countConfirmed}
+                securityStatus={securityStatus}
+                easAlertActive={easAlertActive}
+                onConfirmChange={setCountConfirmed}
+                onGentlePrompt={handleGentlePrompt}
+                onToggleEasAlert={setEasAlertActive}
+                onReportSilentAlert={handleReportSilentAlert}
                 onClaimChallenge={() => {
                   if (challengeClaimed) return;
                   setChallengeClaimed(true);
@@ -527,6 +720,7 @@ function SmartCartApp() {
                       : 'Added 50 points and activated 5% discount.',
                   );
                 }}
+                onToast={showToast}
               />
             ) : null}
 
@@ -535,6 +729,9 @@ function SmartCartApp() {
                 lang={lang}
                 theme={theme}
                 unlocked={ownerUnlocked}
+                silentAlerts={silentAlerts}
+                onUpdateAlertStatus={handleUpdateAlertStatus}
+                onClearAlerts={handleClearAlerts}
                 onUnlockChange={setOwnerUnlocked}
                 onAutoLockChange={setOwnerAutoLock}
                 onBroadcastTheme={handleBroadcastTheme}

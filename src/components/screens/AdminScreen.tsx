@@ -1,7 +1,7 @@
-import { KeyRound, Lock, RotateCcw, ShieldCheck, Unlock } from 'lucide-react';
+import { CheckCircle2, KeyRound, Lock, RotateCcw, ShieldAlert, ShieldCheck, Unlock } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
-import { APP_LOGO_PATH, STORE_ZONES, THEMES } from '../../data/storeData';
-import { Lang, ThemeId } from '../../types';
+import { APP_LOGO_PATH, STORE_ZONES, TEXT, THEMES } from '../../data/storeData';
+import { Lang, SilentAlert, ThemeId } from '../../types';
 import {
   getOwnerConfig,
   OwnerAuthConfig,
@@ -14,6 +14,9 @@ interface AdminScreenProps {
   lang: Lang;
   theme: ThemeId;
   unlocked: boolean;
+  silentAlerts: SilentAlert[];
+  onUpdateAlertStatus: (id: string, status: SilentAlert['status']) => void;
+  onClearAlerts: () => void;
   onUnlockChange: (unlocked: boolean) => void;
   onAutoLockChange: (autoLock: boolean) => void;
   onBroadcastTheme: (theme: ThemeId) => void;
@@ -31,12 +34,17 @@ export function AdminScreen({
   lang,
   theme,
   unlocked,
+  silentAlerts,
+  onUpdateAlertStatus,
+  onClearAlerts,
   onUnlockChange,
   onAutoLockChange,
   onBroadcastTheme,
   onResetCartSession,
   onToast,
 }: AdminScreenProps) {
+  const currency = TEXT[lang].currency;
+  const openAlertsCount = silentAlerts.filter((a) => a.status !== 'verified').length;
   const [config, setConfig] = useState<OwnerAuthConfig | null>(null);
   const [loginUser, setLoginUser] = useState('admin');
   const [loginPass, setLoginPass] = useState('');
@@ -274,6 +282,132 @@ export function AdminScreen({
             {lang === 'ar' ? 'معروضة على 48 عربة ذكية' : 'Displayed on 48 smart carts'}
           </div>
         </div>
+      </div>
+
+      {/* Silent Security Alerts Inbox */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 lg:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
+              <ShieldAlert
+                className={`h-4 w-4 ${
+                  openAlertsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
+                }`}
+              />
+              <span>
+                {lang === 'ar'
+                  ? 'صندوق تنبيهات المشرف الصامتة (بدون صفارة)'
+                  : 'Silent Supervisor Alerts Inbox'}
+              </span>
+              {openAlertsCount > 0 ? (
+                <span className="font-mono-num rounded-md bg-[var(--danger)] px-2 py-0.5 text-xs font-bold text-white">
+                  {openAlertsCount}
+                </span>
+              ) : null}
+            </h3>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {lang === 'ar'
+                ? 'يصل هنا أي تعارض (عدم مسح / فرق وزن / مراجعة كاميرا) ليراجعه المشرف بهدوء.'
+                : 'Quiet alerts (missed scan / weight mismatch / camera review) appear here for calm supervisor review.'}
+            </p>
+          </div>
+          {silentAlerts.length > 0 ? (
+            <button
+              type="button"
+              onClick={onClearAlerts}
+              className="whitespace-nowrap text-xs font-semibold text-[var(--danger)] hover:underline"
+            >
+              {lang === 'ar' ? 'مسح السجل' : 'Clear log'}
+            </button>
+          ) : null}
+        </div>
+
+        {silentAlerts.length === 0 ? (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--success)]/25 bg-[var(--success-soft)] px-4 py-3 text-xs font-semibold text-[var(--success)]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              {lang === 'ar'
+                ? 'لا توجد تنبيهات نشطة حالياً — جميع العربات في حالة مطابقة.'
+                : 'No active silent alerts — all carts are matched.'}
+            </span>
+          </div>
+        ) : (
+          <div className="mt-4 divide-y divide-[var(--border)]">
+            {silentAlerts.map((alert) => {
+              const statusLabel =
+                alert.status === 'verified'
+                  ? lang === 'ar'
+                    ? 'تم التحقق'
+                    : 'Verified'
+                  : alert.status === 'review'
+                    ? lang === 'ar'
+                      ? 'تحويل لمسار المراجعة'
+                      : 'Sent to review lane'
+                    : lang === 'ar'
+                      ? 'قيد المراجعة'
+                      : 'Pending review';
+
+              return (
+                <div
+                  key={alert.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                >
+                  <div className="min-w-[200px] flex-1 space-y-0.5">
+                    <div className="font-bold text-[var(--text)]">
+                      {alert.cartId || (lang === 'ar' ? 'عربة #104' : 'Cart #104')} ·{' '}
+                      {alert.aisle || (lang === 'ar' ? 'ممر #3' : 'Aisle #3')}
+                    </div>
+                    <div className="font-mono-num text-[var(--muted)]">
+                      {lang === 'ar' ? alert.reasonAr : alert.reasonEn} —{' '}
+                      {new Date(alert.createdAt).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}{' '}
+                      · {lang === 'ar' ? `${alert.itemCount} عناصر` : `${alert.itemCount} items`} ·{' '}
+                      {alert.estimatedTotal.toFixed(0)} {currency} —{' '}
+                      <strong
+                        className={
+                          alert.status === 'verified'
+                            ? 'text-[var(--success)]'
+                            : alert.status === 'review'
+                              ? 'text-amber-600'
+                              : 'text-[var(--danger)]'
+                        }
+                      >
+                        {statusLabel}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {alert.status !== 'verified' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateAlertStatus(alert.id, 'review')}
+                          className="whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 font-bold text-[var(--text)] hover:border-amber-500"
+                        >
+                          {lang === 'ar' ? 'مسار مراجعة' : 'Review Lane'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateAlertStatus(alert.id, 'verified')}
+                          className="whitespace-nowrap rounded-lg bg-[var(--primary)] px-3 py-1.5 font-bold text-white hover:bg-[var(--primary-hover)]"
+                        >
+                          {lang === 'ar' ? 'تم التحقق' : 'Mark Verified'}
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{statusLabel}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Owner Login Security Settings */}

@@ -18,11 +18,12 @@ import {
   SPONSOR_ADS,
   TEXT,
 } from '../../data/storeData';
-import { AudioModeId, Lang, ScreenId } from '../../types';
+import { AudioModeId, Lang, ScreenId, ThemeId } from '../../types';
 import { MediaImage } from '../MediaImage';
 
 interface WelcomeScreenProps {
   lang: Lang;
+  theme: ThemeId;
   audioMode: AudioModeId;
   onSetAudio: (mode: AudioModeId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -53,12 +54,27 @@ const audioLabelAr: Record<AudioModeId, string> = {
 
 export function WelcomeScreen({
   lang,
+  theme,
   audioMode,
   onSetAudio,
   onNavigate,
   onHighlightZone,
   onAddToCart,
 }: WelcomeScreenProps) {
+  const seasonalTitle =
+    lang === 'ar'
+      ? {
+          default: null,
+          ramadan: 'رمضان كريم في فتح الله ماركت',
+          eid: 'عيد سعيد عليك وعلى أسرتك',
+          christmas: 'سنة جديدة سعيدة في فتح الله',
+        }[theme]
+      : {
+          default: null,
+          ramadan: 'Ramadan Kareem at Fathalla Market',
+          eid: 'Eid Mubarak to You & Your Family',
+          christmas: 'Happy New Year at Fathalla Market',
+        }[theme];
   const copy = TEXT[lang];
   const ArrowIcon = lang === 'ar' ? ArrowLeft : ArrowRight;
   const PrevIcon = lang === 'ar' ? ChevronRight : ChevronLeft;
@@ -92,12 +108,11 @@ export function WelcomeScreen({
           fallbackLabel={copy.brand}
           className="absolute inset-0 h-full w-full object-cover"
         />
-        {/* Theme-reactive translucent emerald/teal scrim */}
+        {/* Palette & theme-reactive gradient scrim */}
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 opacity-85"
           style={{
-            background:
-              'linear-gradient(115deg, color-mix(in srgb, var(--primary) 88%, #042f2e) 0%, color-mix(in srgb, var(--primary) 76%, #0f172a) 55%, rgba(15, 23, 42, 0.72) 100%)',
+            background: 'var(--banner-grad)',
           }}
         />
 
@@ -108,7 +123,9 @@ export function WelcomeScreen({
               {copy.branch}
             </p>
             <h2 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl lg:text-[2.6rem]">
-              {lang === 'ar' ? (
+              {seasonalTitle ? (
+                seasonalTitle
+              ) : lang === 'ar' ? (
                 <>
                   دليلك في عربيتك
                   <span className="block">— التسوق الممتع</span>

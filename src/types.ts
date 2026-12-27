@@ -1,6 +1,10 @@
 export type Lang = 'ar' | 'en';
 
+export type PaletteId = 'fathalla' | 'modern' | 'warm';
+
 export type ThemeId = 'default' | 'ramadan' | 'eid' | 'christmas';
+
+export type SecurityStatus = 'verified' | 'review' | 'alert';
 
 export type ScreenId =
   | 'welcome'
@@ -82,6 +86,7 @@ export interface MealOption {
   titleEn: string;
   calories: number;
   prepMinutes: number;
+  price: number;
   itemsAr: string;
   itemsEn: string;
   ingredientsKeys: string[];
@@ -124,3 +129,16 @@ export interface SponsorAd {
   image: string;
   imageFit?: 'cover' | 'contain';
 }
+
+export interface SilentAlert {
+  id: string;
+  cartId: string;
+  aisle: string;
+  reasonAr: string;
+  reasonEn: string;
+  itemCount: number;
+  estimatedTotal: number;
+  createdAt: string;
+  status: 'pending' | 'review' | 'verified';
+}
+

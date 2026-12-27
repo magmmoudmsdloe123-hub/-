@@ -1,7 +1,7 @@
 import { Award, CheckCircle2 } from 'lucide-react';
 import { APP_LOGO_PATH, TEXT } from '../../data/storeData';
-import { CartItem, Lang } from '../../types';
-import { QrMatrix } from '../QrMatrix';
+import { CartItem, Lang, SecurityStatus } from '../../types';
+import { SecurityVerificationCard } from '../SecurityVerificationCard';
 
 interface LoyaltyScreenProps {
   lang: Lang;
@@ -9,7 +9,15 @@ interface LoyaltyScreenProps {
   scanCount: number;
   challengeClaimed: boolean;
   cart: CartItem[];
+  countConfirmed: boolean;
+  securityStatus: SecurityStatus;
+  easAlertActive: boolean;
+  onConfirmChange: (checked: boolean) => void;
+  onGentlePrompt: () => void;
+  onToggleEasAlert: (active: boolean) => void;
+  onReportSilentAlert: (reasonAr: string, reasonEn: string) => void;
   onClaimChallenge: () => void;
+  onToast: (msg: string) => void;
 }
 
 export function LoyaltyScreen({
@@ -18,7 +26,15 @@ export function LoyaltyScreen({
   scanCount,
   challengeClaimed,
   cart,
+  countConfirmed,
+  securityStatus,
+  easAlertActive,
+  onConfirmChange,
+  onGentlePrompt,
+  onToggleEasAlert,
+  onReportSilentAlert,
   onClaimChallenge,
+  onToast,
 }: LoyaltyScreenProps) {
   const currency = TEXT[lang].currency;
   const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
@@ -26,11 +42,11 @@ export function LoyaltyScreen({
   const discount = challengeClaimed ? Math.round(rawTotal * 0.05) : 0;
   const finalTotal = rawTotal - discount;
   const progress = Math.min(3, scanCount);
-  const qrPayload = `FATHALLA-CART104|ITEMS:${totalItems}|TOTAL:${finalTotal}|PTS:${points}`;
+  const qrPayload = `FATHALLA-CART104|ITEMS:${totalItems}|TOTAL:${finalTotal}|PTS:${points}|VERIFIED:${countConfirmed ? 1 : 0}`;
 
   return (
     <div className="screen-enter grid gap-5 lg:grid-cols-12">
-      <div className="space-y-5 lg:col-span-6">
+      <div className="space-y-5 lg:col-span-5">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -89,48 +105,62 @@ export function LoyaltyScreen({
               </button>
             )}
           </div>
+
+          <div className="mt-6 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
+            <div className="flex items-center justify-between text-[var(--muted)]">
+              <span>{lang === 'ar' ? 'عدد المنتجات' : 'Total items'}</span>
+              <span className="font-mono-num font-bold text-[var(--text)]">{totalItems}</span>
+            </div>
+            {discount > 0 ? (
+              <div className="flex items-center justify-between text-[var(--success)]">
+                <span>{lang === 'ar' ? 'خصم الولاء (5%)' : 'Loyalty discount (5%)'}</span>
+                <span className="font-mono-num font-bold">
+                  -{discount} {currency}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between text-base font-extrabold text-[var(--text)]">
+              <span>{lang === 'ar' ? 'الإجمالي المستحق' : 'Amount due'}</span>
+              <span className="font-mono-num">
+                {finalTotal.toFixed(0)} {currency}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <img
+            src={APP_LOGO_PATH}
+            alt={lang === 'ar' ? 'دليلك في عربيتك' : 'Your Guide in Your Cart'}
+            className="h-14 w-14 shrink-0 rounded-xl border border-[var(--border)] bg-[#fdfaf3] p-1 object-contain"
+          />
+          <div className="text-xs leading-relaxed text-[var(--muted)]">
+            <div className="font-bold text-[var(--text)]">
+              {lang === 'ar' ? 'الدفع السريع عبر مسار Express QR' : 'Express QR Checkout Lane'}
+            </div>
+            {lang === 'ar'
+              ? 'أكّد عدد العناصر في البطاقة المقابلة لإظهار كود التحقق المبدئي.'
+              : 'Confirm your item count in the security card to reveal the Express QR code.'}
+          </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center lg:col-span-6">
-        <img
-          src={APP_LOGO_PATH}
-          alt={lang === 'ar' ? 'دليلك في عربيتك' : 'Your Guide in Your Cart'}
-          className="mx-auto mb-3 h-20 w-20 rounded-xl border border-[var(--border)] bg-[#fdfaf3] p-1 object-contain"
+      <div className="lg:col-span-7">
+        <SecurityVerificationCard
+          id="loyaltySecurityCard"
+          lang={lang}
+          itemCount={totalItems}
+          estimatedTotal={finalTotal}
+          countConfirmed={countConfirmed}
+          onConfirmChange={onConfirmChange}
+          securityStatus={securityStatus}
+          onGentlePrompt={onGentlePrompt}
+          easAlertActive={easAlertActive}
+          onToggleEasAlert={onToggleEasAlert}
+          onReportSilentAlert={onReportSilentAlert}
+          onToast={onToast}
+          qrPayload={qrPayload}
         />
-        <h3 className="text-lg font-bold text-[var(--text)]">
-          {lang === 'ar' ? 'الدفع السريع عبر كود QR' : 'Express Checkout QR'}
-        </h3>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          {lang === 'ar'
-            ? 'اعرض الكود أمام كاشير التسريع لإتمام الحساب دون تفريغ العربة.'
-            : 'Present this code at the express lane to finish checkout in seconds.'}
-        </p>
-
-        <div className="my-6">
-          <QrMatrix value={qrPayload} size={196} />
-        </div>
-
-        <div className="mx-auto max-w-xs space-y-2 border-t border-[var(--border)] pt-4 text-sm">
-          <div className="flex items-center justify-between text-[var(--muted)]">
-            <span>{lang === 'ar' ? 'عدد المنتجات' : 'Total items'}</span>
-            <span className="font-mono-num font-bold text-[var(--text)]">{totalItems}</span>
-          </div>
-          {discount > 0 ? (
-            <div className="flex items-center justify-between text-[var(--success)]">
-              <span>{lang === 'ar' ? 'خصم الولاء (5%)' : 'Loyalty discount (5%)'}</span>
-              <span className="font-mono-num font-bold">
-                -{discount} {currency}
-              </span>
-            </div>
-          ) : null}
-          <div className="flex items-center justify-between text-base font-extrabold text-[var(--text)]">
-            <span>{lang === 'ar' ? 'الإجمالي المستحق' : 'Amount due'}</span>
-            <span className="font-mono-num">
-              {finalTotal.toFixed(0)} {currency}
-            </span>
-          </div>
-        </div>
       </div>
     </div>
   );

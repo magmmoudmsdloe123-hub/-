@@ -1,12 +1,20 @@
 import { AlertTriangle, CheckCircle2, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { PRODUCTS, TEXT } from '../../data/storeData';
-import { CartItem, Lang } from '../../types';
+import { CartItem, Lang, SecurityStatus } from '../../types';
+import { SecurityVerificationCard } from '../SecurityVerificationCard';
 
 interface BudgetScreenProps {
   lang: Lang;
   budget: number;
   cart: CartItem[];
+  countConfirmed: boolean;
+  securityStatus: SecurityStatus;
+  easAlertActive: boolean;
+  onConfirmChange: (checked: boolean) => void;
+  onGentlePrompt: () => void;
+  onToggleEasAlert: (active: boolean) => void;
+  onReportSilentAlert: (reasonAr: string, reasonEn: string) => void;
   onBudgetChange: (value: number) => void;
   onAddItem: (name: string, price: number, source?: 'manual' | 'scan' | 'offer') => void;
   onUpdateQty: (id: string, delta: number) => void;
@@ -19,6 +27,13 @@ export function BudgetScreen({
   lang,
   budget,
   cart,
+  countConfirmed,
+  securityStatus,
+  easAlertActive,
+  onConfirmChange,
+  onGentlePrompt,
+  onToggleEasAlert,
+  onReportSilentAlert,
   onBudgetChange,
   onAddItem,
   onUpdateQty,
@@ -30,6 +45,7 @@ export function BudgetScreen({
   const [price, setPrice] = useState('');
   const currency = TEXT[lang].currency;
 
+  const itemCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const spent = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const remain = budget - spent;
   const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
@@ -278,6 +294,21 @@ export function BudgetScreen({
           </div>
         )}
       </div>
+
+      <SecurityVerificationCard
+        id="budgetSecurityCard"
+        lang={lang}
+        itemCount={itemCount}
+        estimatedTotal={spent}
+        countConfirmed={countConfirmed}
+        onConfirmChange={onConfirmChange}
+        securityStatus={securityStatus}
+        onGentlePrompt={onGentlePrompt}
+        easAlertActive={easAlertActive}
+        onToggleEasAlert={onToggleEasAlert}
+        onReportSilentAlert={onReportSilentAlert}
+        onToast={onToast}
+      />
     </div>
   );
 }
