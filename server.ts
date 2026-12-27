@@ -43,8 +43,11 @@ interface ChatHistoryItem {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+  if (req.path === '/sw.js') {
+    res.setHeader('Cache-Control', 'no-store, must-revalidate');
+  }
   next();
 });
 

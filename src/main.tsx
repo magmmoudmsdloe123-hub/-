@@ -10,9 +10,26 @@ if (
     window.location.hostname === '127.0.0.1')
 ) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Service worker optional in restricted iframe previews
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    const reloadOnce = () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'SW_UPDATED') {
+        reloadOnce();
+      }
     });
+
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => undefined))
+      .catch(() => {
+        // Service worker optional in restricted iframe previews
+      });
   });
 }
 

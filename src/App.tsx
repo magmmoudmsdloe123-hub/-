@@ -20,6 +20,7 @@ import { AssistantScreen } from './components/screens/AssistantScreen';
 import { BudgetScreen } from './components/screens/BudgetScreen';
 import { FramesScreen } from './components/screens/FramesScreen';
 import { LoyaltyScreen } from './components/screens/LoyaltyScreen';
+import { MaintenanceScreen } from './components/screens/MaintenanceScreen';
 import { MapScreen } from './components/screens/MapScreen';
 import { MealsScreen } from './components/screens/MealsScreen';
 import { NotesScreen } from './components/screens/NotesScreen';
@@ -39,6 +40,7 @@ import {
 } from './types';
 
 const STORAGE_KEY = 'fathalla_smart_cart_v1';
+const MAINTENANCE_MODE = true;
 
 interface SavedState {
   budget: number;
@@ -70,6 +72,13 @@ function loadSaved(): Partial<SavedState> {
 }
 
 export default function App() {
+  if (MAINTENANCE_MODE) {
+    return <MaintenanceScreen />;
+  }
+  return <SmartCartApp />;
+}
+
+function SmartCartApp() {
   const saved = useRef(loadSaved()).current;
   const isOnline = useOnlineStatus();
 
