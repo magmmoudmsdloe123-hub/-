@@ -1,14 +1,35 @@
-import { Download, ImagePlus, Trash2, Wifi, WifiOff } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  Download,
+  Eye,
+  ImagePlus,
+  Images,
+  Trash2,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { APP_LOGO_PATH } from '../../data/storeData';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { Lang } from '../../types';
+import {
+  clearAllFrameRecords,
+  clearDraftPhoto,
+  deleteFrameRecord,
+  listSavedFrames,
+  loadDraftPhoto,
+  saveDraftPhoto,
+  SavedFrameRecord,
+  SavedFrameTheme,
+  saveFrameRecord,
+} from '../../utils/framesStorage';
 import { PWAInstallButton } from '../PWAInstallButton';
 
-type FrameTheme = 'ramadan' | 'eid' | 'newyear';
+type FrameTheme = SavedFrameTheme;
 
 const STORAGE_THEME_KEY = 'saved_frame_theme_v1';
-const STORAGE_IMAGE_KEY = 'saved_user_image_v1';
 
 interface FramesScreenProps {
   lang: Lang;
@@ -247,6 +268,46 @@ function createPlaceholderDataUrl(lang: Lang): string {
   return tempCanvas.toDataURL();
 }
 
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function downloadDataUrl(dataUrl: string, filename: string) {
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    triggerBlobDownload(blob, filename);
+  } catch {
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
+function formatSavedDate(timestamp: number, lang: Lang): string {
+  try {
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(timestamp));
+  } catch {
+    return '';
+  }
+}
+
 export function FramesScreen({ lang, onToast }: FramesScreenProps) {
   const isOnline = useOnlineStatus();
   const prevOnlineRef = useRef<boolean>(isOnline);
@@ -279,6 +340,33 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
     return 'ramadan';
   });
   const [swReady, setSwReady] = useState<boolean>(false);
+  const [savedFrames, setSavedFrames] = useState<SavedFrameRecord[]>([]);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [justSaved, setJustSaved] = useState<boolean>(false);
+  const [previewRecord, setPreviewRecord] = useState<SavedFrameRecord | null>(null);
+  const savedFeedbackTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listSavedFrames()
+      .then((items) => {
+        if (active) setSavedFrames(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (savedFeedbackTimer.current) window.clearTimeout(savedFeedbackTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!previewRecord) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewRecord(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [previewRecord]);
 
   useEffect(() => {
     if ('serviceWorker' in navigator) {
@@ -392,18 +480,17 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
   const loadDataUrl = useCallback(
     (src: string, persist: boolean, themeOverride?: FrameTheme) => {
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.onload = () => {
         loadedImageRef.current = img;
         if (persist) {
-          try {
-            window.localStorage.setItem(STORAGE_IMAGE_KEY, src);
-          } catch {
+          saveDraftPhoto(src).catch(() => {
             onToast(
               lang === 'ar'
-                ? 'حجم الصورة كبير للتخزين الدائم، لكنها جاهزة للتعديل والتحميل.'
-                : 'Image is too large for permanent local storage, ready for download now.',
+                ? 'تعذّر حفظ النسخة المؤقتة، لكنها جاهزة للحفظ والتحميل.'
+                : 'Could not save working draft, ready to save or download now.',
             );
-          }
+          });
         }
         renderCanvas(themeOverride ?? frameTheme);
       };
@@ -413,17 +500,22 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
   );
 
   useEffect(() => {
-    let savedImg: string | null = null;
-    try {
-      savedImg = window.localStorage.getItem(STORAGE_IMAGE_KEY);
-    } catch {
-      // ignore
-    }
-    if (savedImg) {
-      loadDataUrl(savedImg, false);
-    } else {
-      loadDataUrl(createPlaceholderDataUrl(lang), false);
-    }
+    let active = true;
+    loadDraftPhoto()
+      .then((savedImg) => {
+        if (!active) return;
+        if (savedImg) {
+          loadDataUrl(savedImg, false);
+        } else {
+          loadDataUrl(createPlaceholderDataUrl(lang), false);
+        }
+      })
+      .catch(() => {
+        if (active) loadDataUrl(createPlaceholderDataUrl(lang), false);
+      });
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -449,37 +541,98 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
       const dataUrl = event.target?.result;
       if (typeof dataUrl === 'string') {
         loadDataUrl(dataUrl, true);
-        onToast(lang === 'ar' ? 'تم تحميل الصورة داخل الإطار.' : 'Photo loaded inside the frame.');
+        onToast(lang === 'ar' ? 'تم تحميل الصورة داخل الإطار وحفظها.' : 'Photo loaded and saved.');
       }
     };
     reader.readAsDataURL(file);
   };
 
   const handleUseLogo = () => {
-    loadDataUrl(APP_LOGO_PATH, false);
+    loadDataUrl(APP_LOGO_PATH, true);
     onToast(lang === 'ar' ? 'تم وضع لوجو التطبيق داخل الإطار.' : 'Loaded app logo inside the frame.');
+  };
+
+  const handleSaveToGallery = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || saving) return;
+    setSaving(true);
+    try {
+      const dataUrl = canvas.toDataURL('image/png');
+      const record: SavedFrameRecord = {
+        id: `frame-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        theme: frameTheme,
+        dataUrl,
+        createdAt: Date.now(),
+      };
+      await saveFrameRecord(record);
+      setSavedFrames((prev) => [record, ...prev]);
+      setJustSaved(true);
+      if (savedFeedbackTimer.current) window.clearTimeout(savedFeedbackTimer.current);
+      savedFeedbackTimer.current = window.setTimeout(() => setJustSaved(false), 1800);
+      onToast(
+        lang === 'ar'
+          ? 'تم حفظ الصورة في معرض الإطارات بنجاح!'
+          : 'Framed photo saved to your gallery!',
+      );
+    } catch {
+      onToast(
+        lang === 'ar'
+          ? 'تعذّر حفظ الصورة — يرجى المحاولة مرة أخرى.'
+          : 'Could not save the photo — please try again.',
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDownload = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const link = document.createElement('a');
-    link.download = `daleelak-${frameTheme}-frame.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-    onToast(lang === 'ar' ? 'تم تحميل الصورة بالإطار.' : 'Framed photo downloaded.');
+    const filename = `daleelak-${frameTheme}-${Date.now()}.png`;
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          triggerBlobDownload(blob, filename);
+        } else {
+          void downloadDataUrl(canvas.toDataURL('image/png'), filename);
+        }
+      }, 'image/png');
+    } else {
+      void downloadDataUrl(canvas.toDataURL('image/png'), filename);
+    }
+    onToast(lang === 'ar' ? 'جاري تحميل الصورة بالإطار على جهازك.' : 'Downloading framed PNG.');
   };
 
-  const handleClearSaved = () => {
+  const handleDeleteSavedFrame = async (id: string) => {
+    await deleteFrameRecord(id);
+    setSavedFrames((prev) => prev.filter((item) => item.id !== id));
+    if (previewRecord?.id === id) setPreviewRecord(null);
+    onToast(lang === 'ar' ? 'تم حذف الصورة من المعرض.' : 'Removed photo from saved gallery.');
+  };
+
+  const handleClearGallery = async () => {
+    await clearAllFrameRecords();
+    setSavedFrames([]);
+    setPreviewRecord(null);
+    onToast(lang === 'ar' ? 'تم مسح جميع الصور المحفوظة.' : 'Cleared all saved photos.');
+  };
+
+  const handleClearDraft = () => {
     try {
       window.localStorage.removeItem(STORAGE_THEME_KEY);
-      window.localStorage.removeItem(STORAGE_IMAGE_KEY);
     } catch {
       // ignore
     }
+    void clearDraftPhoto();
     setFrameTheme('ramadan');
     loadDataUrl(createPlaceholderDataUrl(lang), false, 'ramadan');
-    onToast(lang === 'ar' ? 'تم مسح الصورة والثيم المحفوظين.' : 'Cleared saved frame data.');
+    onToast(lang === 'ar' ? 'تم مسح الصورة الحالية وإعادة الإطار للوضع الافتراضي.' : 'Reset current frame draft.');
+  };
+
+  const getThemeLabel = (id: FrameTheme) => {
+    const found = frameThemes.find((t) => t.id === id);
+    if (!found) return '';
+    return lang === 'ar' ? found.labelAr : found.labelEn;
   };
 
   return (
@@ -599,23 +752,55 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="space-y-2 pt-2">
               <button
                 type="button"
-                onClick={handleDownload}
-                className="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
+                onClick={() => void handleSaveToGallery()}
+                disabled={saving}
+                className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-3 text-sm font-bold text-white transition-colors disabled:opacity-70 ${
+                  justSaved
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-[var(--primary)] hover:bg-[var(--primary-hover)]'
+                }`}
               >
-                <Download className="h-4 w-4" />
-                <span>{lang === 'ar' ? 'تحميل الصورة' : 'Download PNG'}</span>
+                {justSaved ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <BookmarkPlus className="h-4 w-4" />
+                )}
+                <span>
+                  {lang === 'ar'
+                    ? justSaved
+                      ? 'تم الحفظ في المعرض!'
+                      : saving
+                        ? 'جاري الحفظ...'
+                        : 'حفظ الصورة'
+                    : justSaved
+                      ? 'Saved to Gallery!'
+                      : saving
+                        ? 'Saving...'
+                        : 'Save Photo'}
+                </span>
               </button>
-              <button
-                type="button"
-                onClick={handleClearSaved}
-                className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm font-semibold text-[var(--text)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>{lang === 'ar' ? 'مسح' : 'Clear'}</span>
-              </button>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>{lang === 'ar' ? 'تحميل على الجهاز' : 'Download PNG'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearDraft}
+                  className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm font-semibold text-[var(--text)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>{lang === 'ar' ? 'إعادة ضبط' : 'Reset'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -629,6 +814,185 @@ export function FramesScreen({ lang, onToast }: FramesScreenProps) {
           </div>
         </div>
       </div>
+
+      {/* Saved Photos Gallery */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 lg:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--primary)]">
+              <Images className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-[var(--text)]">
+                {lang === 'ar' ? 'معرض الصور المحفوظة' : 'Saved Photos Gallery'}
+              </h3>
+              <p className="text-xs text-[var(--muted)]">
+                {lang === 'ar'
+                  ? 'كل صورة تحفظها تبقى محفوظة هنا حتى بعد إغلاق التطبيق أو بدون إنترنت.'
+                  : 'Every saved framed photo stays stored here across reloads and offline.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="font-mono-num rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--text)]">
+              {savedFrames.length} {lang === 'ar' ? 'صورة' : savedFrames.length === 1 ? 'photo' : 'photos'}
+            </span>
+            {savedFrames.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void handleClearGallery()}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-semibold text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{lang === 'ar' ? 'مسح الكل' : 'Clear All'}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {savedFrames.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] px-4 py-8 text-center">
+            <BookmarkPlus className="mx-auto h-7 w-7 text-[var(--muted)]" />
+            <p className="mt-2 text-sm font-bold text-[var(--text)]">
+              {lang === 'ar' ? 'لا توجد صور محفوظة بعد' : 'No saved photos yet'}
+            </p>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {lang === 'ar'
+                ? 'صمّم صورتك بالأعلى ثم اضغط على «حفظ الصورة» لتُحفظ هنا دائماً.'
+                : 'Design your photo above and tap "Save Photo" to keep it here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {savedFrames.map((item) => (
+              <article
+                key={item.id}
+                className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-2)] transition-transform duration-150 hover:-translate-y-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPreviewRecord(item)}
+                  className="block aspect-square w-full overflow-hidden bg-[#0b1120] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+                  aria-label={lang === 'ar' ? 'عرض الصورة بالحجم الكامل' : 'Preview photo'}
+                >
+                  <img
+                    src={item.dataUrl}
+                    alt={getThemeLabel(item.theme)}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+                <div className="space-y-2 p-2.5">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-[var(--text)]">
+                      {getThemeLabel(item.theme)}
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                      {formatSavedDate(item.createdAt, lang)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadDataUrl(
+                          item.dataUrl,
+                          `daleelak-${item.theme}-${item.createdAt}.png`,
+                        )
+                      }
+                      aria-label={lang === 'ar' ? 'تحميل الصورة' : 'Download saved photo'}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-emerald-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>{lang === 'ar' ? 'تحميل' : 'Save'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRecord(item)}
+                      aria-label={lang === 'ar' ? 'عرض' : 'View'}
+                      className="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--text)] hover:border-[var(--primary)]"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSavedFrame(item.id)}
+                      aria-label={lang === 'ar' ? 'حذف الصورة' : 'Delete saved photo'}
+                      className="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--muted)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {previewRecord ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={getThemeLabel(previewRecord.theme)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setPreviewRecord(null)}
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
+              <div>
+                <h4 className="text-sm font-extrabold text-[var(--text)]">
+                  {getThemeLabel(previewRecord.theme)}
+                </h4>
+                <p className="text-[11px] text-[var(--muted)]">
+                  {formatSavedDate(previewRecord.createdAt, lang)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewRecord(null)}
+                aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+                className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-[#0b1120] p-3">
+              <img
+                src={previewRecord.dataUrl}
+                alt={getThemeLabel(previewRecord.theme)}
+                className="mx-auto max-h-[65vh] w-full rounded-xl object-contain"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] p-3">
+              <button
+                type="button"
+                onClick={() => void handleDeleteSavedFrame(previewRecord.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-xs font-bold text-[var(--text)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadDataUrl(
+                    previewRecord.dataUrl,
+                    `daleelak-${previewRecord.theme}-${previewRecord.createdAt}.png`,
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{lang === 'ar' ? 'تحميل على الجهاز' : 'Download PNG'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
