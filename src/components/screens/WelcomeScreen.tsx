@@ -13,6 +13,7 @@ import {
 import { useEffect, useState } from 'react';
 import {
   APP_LOGO_PATH,
+  APP_MUSIC_TITLE,
   AUDIO_MODES,
   HERO_MARKET_IMAGE,
   SPONSOR_ADS,
@@ -25,8 +26,9 @@ interface WelcomeScreenProps {
   lang: Lang;
   theme: ThemeId;
   audioMode: AudioModeId;
+  isMusicPlaying: boolean;
   onSetAudio: (mode: AudioModeId) => void;
-  onNavigate: (screen: ScreenId) => void;
+  onStartShopping: (targetScreen: ScreenId) => void;
   onHighlightZone: (key: string) => void;
   onAddToCart: (name: string, price: number) => void;
 }
@@ -56,8 +58,9 @@ export function WelcomeScreen({
   lang,
   theme,
   audioMode,
+  isMusicPlaying,
   onSetAudio,
-  onNavigate,
+  onStartShopping,
   onHighlightZone,
   onAddToCart,
 }: WelcomeScreenProps) {
@@ -95,7 +98,7 @@ export function WelcomeScreen({
 
   const handleGoToAd = (mapKey: string) => {
     onHighlightZone(mapKey);
-    onNavigate('map');
+    onStartShopping('map');
   };
 
   return (
@@ -147,7 +150,7 @@ export function WelcomeScreen({
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start">
               <button
                 type="button"
-                onClick={() => onNavigate('map')}
+                onClick={() => onStartShopping('map')}
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl bg-[#f5b63f] px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-sm transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#fbbf24] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <span>{lang === 'ar' ? 'ابدأ رحلة التسوق' : 'Start Shopping Trip'}</span>
@@ -180,6 +183,19 @@ export function WelcomeScreen({
                 })}
               </div>
             </div>
+            <p className="text-xs font-medium text-white/80">
+              {audioMode === 'muted'
+                ? lang === 'ar'
+                  ? 'الصوت مكتوم — يمكنك تفعيل الموسيقى في أي وقت من الشريط العلوي.'
+                  : 'Audio is muted — turn music on anytime from the top bar.'
+                : isMusicPlaying
+                  ? lang === 'ar'
+                    ? `تعمل الآن: ${APP_MUSIC_TITLE}`
+                    : `Now playing: ${APP_MUSIC_TITLE}`
+                  : lang === 'ar'
+                    ? `موسيقى الرحلة (${APP_MUSIC_TITLE}) تبدأ تلقائياً عند بدء التسوق.`
+                    : `Trip music (${APP_MUSIC_TITLE}) starts automatically when you begin shopping.`}
+            </p>
           </div>
 
           {/* End side (Left in RTL): Large Prominent App Logo Card */}

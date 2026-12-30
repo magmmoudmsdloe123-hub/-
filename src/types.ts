@@ -32,9 +32,17 @@ export interface ZoneShelfProduct {
   price: number;
 }
 
+export interface ZoneSubSection {
+  nameAr: string;
+  nameEn: string;
+  itemsAr: string;
+  itemsEn: string;
+}
+
 export interface StoreZone {
   id: string;
   order: number;
+  floor: 1 | 2;
   nameAr: string;
   nameEn: string;
   wingAr: string;
@@ -57,6 +65,7 @@ export interface StoreZone {
   routePath: string;
   wayPoint: { x: number; y: number; corridorX: number; corridorY: number };
   shelfProducts: ZoneShelfProduct[];
+  subSections?: ZoneSubSection[];
 }
 
 export interface ProductItem {

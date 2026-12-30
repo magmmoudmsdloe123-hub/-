@@ -4,7 +4,6 @@ import {
   Calculator,
   Compass,
   Frame,
-  Headphones,
   Home,
   ListChecks,
   Lock,
@@ -17,6 +16,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AccentColorPicker } from './components/AccentColorPicker';
+import { BackgroundMusicControl } from './components/BackgroundMusicControl';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { AssistantScreen } from './components/screens/AssistantScreen';
@@ -29,7 +30,14 @@ import { MealsScreen } from './components/screens/MealsScreen';
 import { NotesScreen } from './components/screens/NotesScreen';
 import { ScannerScreen } from './components/screens/ScannerScreen';
 import { WelcomeScreen } from './components/screens/WelcomeScreen';
-import { APP_LOGO_PATH, AUDIO_MODES, PALETTES, TEXT, THEMES } from './data/storeData';
+import {
+  APP_LOGO_PATH,
+  APP_MUSIC_PATH,
+  AUDIO_MODES,
+  PALETTES,
+  TEXT,
+  THEMES,
+} from './data/storeData';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   AudioModeId,
@@ -44,6 +52,11 @@ import {
   SilentAlert,
   ThemeId,
 } from './types';
+import {
+  CUSTOM_ACCENT_CSS_KEYS,
+  deriveCustomAccentVars,
+  normalizeHex,
+} from './utils/colorPalette';
 
 const STORAGE_KEY = 'fathalla_smart_cart_v1';
 const MAINTENANCE_MODE = false;
@@ -58,8 +71,10 @@ interface SavedState {
   palette: PaletteId;
   darkMode: boolean;
   theme: ThemeId;
+  customAccent?: string | null;
   seniorMode: boolean;
   audioMode: AudioModeId;
+  musicVolume?: number;
   lang: Lang;
   dietFilter: DietFilter;
   silentAlerts: SilentAlert[];
@@ -108,12 +123,23 @@ function SmartCartApp() {
       ? saved.theme
       : 'default',
   );
+  const [customAccent, setCustomAccent] = useState<string | null>(
+    typeof saved.customAccent === 'string' ? normalizeHex(saved.customAccent) : null,
+  );
   const [seniorMode, setSeniorMode] = useState<boolean>(Boolean(saved.seniorMode));
   const [audioMode, setAudioMode] = useState<AudioModeId>(
     saved.audioMode && ['offers', 'music', 'bluetooth', 'muted'].includes(saved.audioMode)
       ? saved.audioMode
       : 'offers',
   );
+  const [musicVolume, setMusicVolume] = useState<number>(
+    typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1
+      ? saved.musicVolume
+      : 0.35,
+  );
+  const [isMusicPlaying, setIsMusicPlaying] = useState<boolean>(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const hasAutoStartedRef = useRef<boolean>(false);
 
   const [budget, setBudget] = useState<number>(
     typeof saved.budget === 'number' && saved.budget >= 50 ? saved.budget : 1000,
@@ -183,6 +209,25 @@ function SmartCartApp() {
   }, [theme]);
 
   useEffect(() => {
+    const bodyStyle = document.body.style;
+    if (!customAccent) {
+      for (const key of CUSTOM_ACCENT_CSS_KEYS) {
+        bodyStyle.removeProperty(key);
+      }
+      return;
+    }
+    const { vars } = deriveCustomAccentVars(customAccent, darkMode);
+    for (const key of CUSTOM_ACCENT_CSS_KEYS) {
+      bodyStyle.setProperty(key, vars[key]);
+    }
+    return () => {
+      for (const key of CUSTOM_ACCENT_CSS_KEYS) {
+        bodyStyle.removeProperty(key);
+      }
+    };
+  }, [customAccent, darkMode]);
+
+  useEffect(() => {
     document.body.classList.toggle('senior-mode', seniorMode);
   }, [seniorMode]);
 
@@ -190,6 +235,12 @@ function SmartCartApp() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = audioMode === 'muted' ? 0 : musicVolume;
+    }
+  }, [musicVolume, audioMode]);
 
   useEffect(() => {
     const payload: SavedState = {
@@ -202,8 +253,10 @@ function SmartCartApp() {
       palette,
       darkMode,
       theme,
+      customAccent,
       seniorMode,
       audioMode,
+      musicVolume,
       lang,
       dietFilter,
       silentAlerts,
@@ -213,12 +266,86 @@ function SmartCartApp() {
     } catch {
       // ignore storage quota failures
     }
-  }, [budget, cart, notes, points, scanCount, challengeClaimed, palette, darkMode, theme, seniorMode, audioMode, lang, dietFilter, silentAlerts]);
+  }, [budget, cart, notes, points, scanCount, challengeClaimed, palette, darkMode, theme, customAccent, seniorMode, audioMode, musicVolume, lang, dietFilter, silentAlerts]);
 
   const copy = TEXT[lang];
   const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const cartTotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const activeAudio = AUDIO_MODES.find((m) => m.id === audioMode) ?? AUDIO_MODES[0];
+
+  const playBackgroundMusic = (forceUnmuteVolume = false) => {
+    const el = audioRef.current;
+    if (!el) return;
+    const effectiveVolume = forceUnmuteVolume && musicVolume === 0 ? 0.35 : musicVolume;
+    if (forceUnmuteVolume && musicVolume === 0) {
+      setMusicVolume(0.35);
+    }
+    el.volume = effectiveVolume;
+    el.play()
+      .then(() => {
+        setIsMusicPlaying(true);
+      })
+      .catch(() => {
+        // Ignore browser autoplay rejection if not triggered by direct gesture
+        setIsMusicPlaying(false);
+      });
+  };
+
+  const pauseBackgroundMusic = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.pause();
+    setIsMusicPlaying(false);
+  };
+
+  const handleSetAudioMode = (mode: AudioModeId) => {
+    setAudioMode(mode);
+    const found = AUDIO_MODES.find((m) => m.id === mode);
+    if (mode === 'music') {
+      hasAutoStartedRef.current = true;
+      playBackgroundMusic(true);
+    } else {
+      pauseBackgroundMusic();
+    }
+    showToast(
+      lang === 'ar'
+        ? `تم ضبط الصوت على: ${found?.labelAr ?? ''}`
+        : `Audio switched to: ${found?.labelEn ?? ''}`,
+    );
+  };
+
+  const handleToggleMusic = () => {
+    if (isMusicPlaying) {
+      pauseBackgroundMusic();
+    } else {
+      hasAutoStartedRef.current = true;
+      if (audioMode !== 'music') {
+        setAudioMode('music');
+      }
+      playBackgroundMusic(true);
+    }
+  };
+
+  const handleVolumeChange = (nextVolume: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVolume));
+    setMusicVolume(clamped);
+    if (audioRef.current) {
+      audioRef.current.volume = clamped;
+    }
+    if (clamped > 0 && audioMode === 'muted') {
+      setAudioMode('music');
+    }
+  };
+
+  const handleStartShopping = (targetScreen: ScreenId) => {
+    if (audioMode !== 'muted') {
+      hasAutoStartedRef.current = true;
+      if (audioMode !== 'music') {
+        setAudioMode('music');
+      }
+      playBackgroundMusic();
+    }
+    handleNavigate(targetScreen);
+  };
 
   // Re-require item count confirmation whenever cart quantity changes
   const prevCartCountRef = useRef<number>(cartCount);
@@ -343,6 +470,7 @@ function SmartCartApp() {
   };
 
   const handleBroadcastTheme = (nextTheme: ThemeId) => {
+    setCustomAccent(null);
     setTheme(nextTheme);
     const label = THEMES.find((t) => t.id === nextTheme);
     showToast(
@@ -356,6 +484,13 @@ function SmartCartApp() {
     if (screen === 'admin' && nextScreen !== 'admin' && ownerAutoLock && ownerUnlocked) {
       setOwnerUnlocked(false);
     }
+    if (!hasAutoStartedRef.current && screen === 'welcome' && nextScreen !== 'welcome' && audioMode !== 'muted') {
+      hasAutoStartedRef.current = true;
+      if (audioMode !== 'music') {
+        setAudioMode('music');
+      }
+      playBackgroundMusic();
+    }
     setScreen(nextScreen);
   };
 
@@ -368,6 +503,11 @@ function SmartCartApp() {
     setCountConfirmed(false);
     setSecurityStatus('verified');
     setEasAlertActive(false);
+    hasAutoStartedRef.current = false;
+    pauseBackgroundMusic();
+    if (audioRef.current) {
+      audioRef.current.currentTime = 0;
+    }
     showToast(
       lang === 'ar'
         ? 'تم تصفير العربة وتجهيزها لعميل جديد.'
@@ -390,6 +530,15 @@ function SmartCartApp() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
+      <audio
+        ref={audioRef}
+        src={APP_MUSIC_PATH}
+        loop
+        preload="auto"
+        onPlay={() => setIsMusicPlaying(true)}
+        onPause={() => setIsMusicPlaying(false)}
+        onEnded={() => setIsMusicPlaying(false)}
+      />
       <header
         className="flex flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-xs lg:px-6"
         style={{ backgroundColor: 'var(--topbar-bg)', color: 'var(--topbar-text)' }}
@@ -424,14 +573,18 @@ function SmartCartApp() {
             <BatteryMedium className="h-3.5 w-3.5 text-emerald-400" />
             88%
           </span>
-          <span aria-hidden="true" className="hidden opacity-40 md:inline">·</span>
-          <span className="hidden items-center gap-1.5 whitespace-nowrap opacity-90 md:inline-flex">
-            <Headphones className="h-3.5 w-3.5" />
-            {copy.audioPrefix} {lang === 'ar' ? activeAudio.labelAr : activeAudio.labelEn}
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <BackgroundMusicControl
+            lang={lang}
+            isPlaying={isMusicPlaying}
+            volume={musicVolume}
+            audioMode={audioMode}
+            onTogglePlay={handleToggleMusic}
+            onVolumeChange={handleVolumeChange}
+            onSetAudioMode={handleSetAudioMode}
+          />
           <PWAInstallButton lang={lang} />
           <button
             type="button"
@@ -475,6 +628,7 @@ function SmartCartApp() {
             value={palette}
             onChange={(e) => {
               const next = e.target.value as PaletteId;
+              setCustomAccent(null);
               setPalette(next);
               showToast(
                 lang === 'ar' ? 'تم تغيير باليتة الألوان.' : 'Color palette updated.',
@@ -488,10 +642,28 @@ function SmartCartApp() {
               </option>
             ))}
           </select>
+          <AccentColorPicker
+            lang={lang}
+            darkMode={darkMode}
+            customAccent={customAccent}
+            onChange={(hex) => {
+              setCustomAccent(hex);
+              if (!hex) {
+                showToast(
+                  lang === 'ar'
+                    ? 'تمت استعادة ألوان الباليتة الافتراضية.'
+                    : 'Restored default palette colors.',
+                );
+              }
+            }}
+          />
           <select
             aria-label="Theme"
             value={theme}
-            onChange={(e) => setTheme(e.target.value as ThemeId)}
+            onChange={(e) => {
+              setCustomAccent(null);
+              setTheme(e.target.value as ThemeId);
+            }}
             className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/50"
           >
             {THEMES.map((t) => (
@@ -570,7 +742,7 @@ function SmartCartApp() {
                   {typeof item.count === 'number' && item.count > 0 ? (
                     <span
                       className={`font-mono-num ms-auto rounded-md px-1.5 py-0.5 text-xs font-bold ${
-                        active ? 'bg-white/20 text-white' : 'bg-[var(--accent-soft)] text-slate-950'
+                        active ? 'bg-white/20 text-white' : 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
                       }`}
                     >
                       {item.count}
@@ -589,16 +761,9 @@ function SmartCartApp() {
                 lang={lang}
                 theme={theme}
                 audioMode={audioMode}
-                onSetAudio={(mode) => {
-                  setAudioMode(mode);
-                  const found = AUDIO_MODES.find((m) => m.id === mode);
-                  showToast(
-                    lang === 'ar'
-                      ? `تم ضبط الصوت على: ${found?.labelAr ?? ''}`
-                      : `Audio switched to: ${found?.labelEn ?? ''}`,
-                  );
-                }}
-                onNavigate={setScreen}
+                isMusicPlaying={isMusicPlaying}
+                onSetAudio={handleSetAudioMode}
+                onStartShopping={handleStartShopping}
                 onHighlightZone={(key) => setMapSearch(key)}
                 onAddToCart={(name, price) => handleAddItem(name, price, 'offer')}
               />

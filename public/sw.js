@@ -46,6 +46,14 @@ self.addEventListener('fetch', (event) => {
   // Skip API requests so live Gemini/barcode calls are never served stale
   if (url.pathname.startsWith('/api/')) return;
   if (url.origin !== self.location.origin) return;
+  // Let browser handle audio streaming, range requests (206), and looping directly
+  if (
+    req.headers.has('range') ||
+    req.destination === 'audio' ||
+    /\.(mp3|wav|ogg|m4a)$/i.test(url.pathname)
+  ) {
+    return;
+  }
 
   // Network-first for HTML, JS/TS/TSX, and CSS so code updates always appear immediately
   if (req.mode === 'navigate' || !isStaticMediaRequest(req, url)) {
