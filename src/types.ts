@@ -20,7 +20,7 @@ export type ScreenId =
 
 export type AudioModeId = 'offers' | 'music' | 'bluetooth' | 'muted';
 
-export type DietFilter = 'none' | 'lactose' | 'gluten';
+export type DietFilter = 'none' | 'lactose' | 'gluten' | 'sugar';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
 

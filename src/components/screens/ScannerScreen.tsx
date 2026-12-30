@@ -24,6 +24,8 @@ interface ScannerScreenProps {
   lang: Lang;
   dietFilter: DietFilter;
   selectedIndex: number;
+  cartCount: number;
+  cartTotal: number;
   onDietFilterChange: (diet: DietFilter) => void;
   onScanProduct: (index: number) => void;
   onRecordScan: () => void;
@@ -45,10 +47,14 @@ interface ScannedResult {
   images?: string[];
   imageFit?: 'cover' | 'contain';
   benefits?: string;
+  benefitsList?: string[];
+  harmsList?: string[];
+  rating?: string;
   usage?: string;
   ingredients?: string;
   alt?: string;
   allergen: 'none' | 'lactose' | 'gluten';
+  allergens?: ('lactose' | 'gluten' | 'sugar')[];
   caloriesPerServing?: string;
   sources?: { url: string; title?: string }[];
 }
@@ -132,6 +138,21 @@ function playScanBeep() {
 
 function buildLocalResult(index: number, lang: Lang): ScannedResult {
   const p = PRODUCTS[index] ?? PRODUCTS[0];
+  const allergens: ('lactose' | 'gluten' | 'sugar')[] =
+    p.allergen === 'none' ? [] : [p.allergen];
+  const harmsList =
+    p.allergen === 'lactose'
+      ? lang === 'ar'
+        ? ['غير مناسب لمرضى حساسية اللاكتوز', 'الدهون الكاملة قد لا تناسب أنظمة الدايت الصارمة']
+        : ['Not suitable for lactose sensitivity', 'Full-fat content may not fit strict low-fat diets']
+      : p.allergen === 'gluten'
+        ? lang === 'ar'
+          ? ['يحتوي على الجلوتين (القمح)', 'تناوله باعتدال لأنظمة تقليل الكربوهيدرات']
+          : ['Contains gluten (wheat)', 'Moderate intake recommended for low-carb diets']
+        : lang === 'ar'
+          ? ['يُستخدم باعتدال لكونه عالي السعرات لكل ملعقة']
+          : ['Use in moderation due to calorie density per tablespoon'];
+
   return {
     source: 'store',
     barcode: p.barcode,
@@ -144,9 +165,13 @@ function buildLocalResult(index: number, lang: Lang): ScannedResult {
     images: [p.image],
     imageFit: p.imageFit,
     benefits: lang === 'ar' ? p.benefitsAr : p.benefitsEn,
+    benefitsList: [lang === 'ar' ? p.benefitsAr : p.benefitsEn],
+    harmsList,
+    rating: lang === 'ar' ? 'ممتاز للاحتياجات اليومية' : 'Great everyday choice',
     usage: lang === 'ar' ? p.usageAr : p.usageEn,
     alt: lang === 'ar' ? p.altAr : p.altEn,
     allergen: p.allergen,
+    allergens,
     caloriesPerServing: p.caloriesPerServing,
   };
 }
@@ -237,6 +262,8 @@ export function ScannerScreen({
   lang,
   dietFilter,
   selectedIndex,
+  cartCount,
+  cartTotal,
   onDietFilterChange,
   onScanProduct,
   onRecordScan,
@@ -367,6 +394,12 @@ export function ScannerScreen({
           ingredients?: string;
           benefitsAr?: string;
           benefitsEn?: string;
+          benefitsListAr?: string[];
+          benefitsListEn?: string[];
+          harmsListAr?: string[];
+          harmsListEn?: string[];
+          ratingAr?: string;
+          ratingEn?: string;
           usageAr?: string;
           usageEn?: string;
           altAr?: string;
@@ -374,6 +407,7 @@ export function ScannerScreen({
           estimatedPriceEgp?: number | null;
           priceEstimated?: boolean;
           allergen?: 'none' | 'lactose' | 'gluten';
+          allergens?: ('lactose' | 'gluten' | 'sugar')[];
           caloriesPerServing?: string;
           sources?: { url: string; title?: string }[];
         };
@@ -410,6 +444,33 @@ export function ScannerScreen({
               ? data.estimatedPriceEgp
               : null);
 
+          const mergedBenefitsList =
+            lang === 'ar'
+              ? Array.isArray(data.benefitsListAr) && data.benefitsListAr.length > 0
+                ? data.benefitsListAr
+                : data.benefitsAr
+                  ? [data.benefitsAr]
+                  : []
+              : Array.isArray(data.benefitsListEn) && data.benefitsListEn.length > 0
+                ? data.benefitsListEn
+                : data.benefitsEn
+                  ? [data.benefitsEn]
+                  : [];
+
+          const mergedHarmsList =
+            lang === 'ar'
+              ? Array.isArray(data.harmsListAr) ? data.harmsListAr : []
+              : Array.isArray(data.harmsListEn) ? data.harmsListEn : [];
+
+          const resolvedAllergens: ('lactose' | 'gluten' | 'sugar')[] =
+            Array.isArray(data.allergens) && data.allergens.length > 0
+              ? data.allergens
+              : data.allergen && data.allergen !== 'none'
+                ? [data.allergen]
+                : savedItem?.allergen && savedItem.allergen !== 'none'
+                  ? [savedItem.allergen]
+                  : [];
+
           const extResult: ScannedResult = {
             source: 'external',
             sourceLabel: data.sourceLabel || 'Global Product DB',
@@ -423,10 +484,22 @@ export function ScannerScreen({
             images: photos,
             imageFit: 'contain',
             benefits: lang === 'ar' ? data.benefitsAr || data.benefitsEn : data.benefitsEn || data.benefitsAr,
+            benefitsList: mergedBenefitsList,
+            harmsList: mergedHarmsList,
+            rating:
+              (lang === 'ar' ? data.ratingAr || data.ratingEn : data.ratingEn || data.ratingAr) ||
+              (mergedHarmsList.some((h) => h.includes('مرتفع') || h.startsWith('High'))
+                ? lang === 'ar'
+                  ? 'انتبه للكمية'
+                  : 'Watch portion size'
+                : lang === 'ar'
+                  ? 'متوازن نسبياً'
+                  : 'Reasonably balanced'),
             usage: lang === 'ar' ? data.usageAr || data.usageEn : data.usageEn || data.usageAr,
             alt: lang === 'ar' ? data.altAr || data.altEn : data.altEn || data.altAr,
             ingredients: data.ingredients || undefined,
             allergen: data.allergen ?? savedItem?.allergen ?? 'none',
+            allergens: resolvedAllergens,
             caloriesPerServing: data.caloriesPerServing || undefined,
             sources: Array.isArray(data.sources) ? data.sources.slice(0, 3) : undefined,
           };
@@ -892,7 +965,22 @@ export function ScannerScreen({
         : []
   ).slice(0, 3);
   const currentHeroImage = galleryImages[activePhotoIdx] || galleryImages[0] || '';
-  const hasConflict = dietFilter !== 'none' && result.allergen === dietFilter;
+  const hasConflict =
+    dietFilter !== 'none' &&
+    (result.allergens?.includes(dietFilter) || result.allergen === dietFilter);
+
+  const conflictLabel =
+    dietFilter === 'lactose'
+      ? lang === 'ar'
+        ? 'اللاكتوز'
+        : 'lactose'
+      : dietFilter === 'gluten'
+        ? lang === 'ar'
+          ? 'الجلوتين'
+          : 'gluten'
+        : lang === 'ar'
+          ? 'نسبة سكر مرتفعة'
+          : 'high sugar';
 
   return (
     <div className="screen-enter space-y-5">
@@ -900,26 +988,34 @@ export function ScannerScreen({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-[var(--text)]">
-              {lang === 'ar' ? 'الماسح الضوئي العالمي (يقرأ أي باركود)' : 'Universal Barcode Scanner'}
+              {lang === 'ar' ? 'الماسح الضوئي الموحد (يقرأ أي باركود)' : 'Universal Barcode Scanner'}
             </h2>
             <p className="mt-1 text-sm text-[var(--muted)]">
               {lang === 'ar'
-                ? 'امسح أي منتج بالكاميرا المباشرة أو بالتقاط صورة أو بكتابة الرقم — يبحث تلقائياً في قواعد البيانات العالمية للأغذية، التجميل، والمنظفات.'
-                : 'Scan any product via live camera, photo capture, or typing — searches global food, beauty, and household barcode databases.'}
+                ? 'امسح أي منتج بالكاميرا المباشرة أو بالتقاط صورة أو بكتابة الرقم — يظهر الاسم، الصور، السعر، الفوائد، والأضرار فوراً.'
+                : 'Scan any product via live camera, photo, or typing — automatically shows name, photos, price, benefits & warnings.'}
             </p>
           </div>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
-            <span>{lang === 'ar' ? 'فلتر الحساسية والدايت' : 'Allergen / Diet Filter'}</span>
-            <select
-              value={dietFilter}
-              onChange={(e) => onDietFilterChange(e.target.value as DietFilter)}
-              className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-sm font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
-            >
-              <option value="none">{lang === 'ar' ? 'بدون قيود' : 'No restrictions'}</option>
-              <option value="lactose">{lang === 'ar' ? 'حساسية اللاكتوز' : 'Lactose sensitive'}</option>
-              <option value="gluten">{lang === 'ar' ? 'خالي من الجلوتين' : 'Gluten-free'}</option>
-            </select>
-          </label>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="font-mono-num rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-xs font-bold text-[var(--muted)]">
+              {lang === 'ar'
+                ? `الميزانية المضافة: ${cartTotal.toFixed(0)} ${currency} (${cartCount} منتج)`
+                : `Added budget: ${cartTotal.toFixed(0)} ${currency} (${cartCount})`}
+            </div>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--muted)]">
+              <span>{lang === 'ar' ? 'فلتر الحساسية والدايت' : 'Allergen / Diet Filter'}</span>
+              <select
+                value={dietFilter}
+                onChange={(e) => onDietFilterChange(e.target.value as DietFilter)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-sm font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+              >
+                <option value="none">{lang === 'ar' ? 'بدون قيود' : 'No restrictions'}</option>
+                <option value="lactose">{lang === 'ar' ? 'حساسية اللاكتوز' : 'Lactose sensitive'}</option>
+                <option value="gluten">{lang === 'ar' ? 'خالي من الجلوتين' : 'Gluten-free'}</option>
+                <option value="sugar">{lang === 'ar' ? 'تقليل السكر' : 'Low sugar'}</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-12">
@@ -1333,8 +1429,8 @@ export function ScannerScreen({
                   <div
                     className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold ${
                       hasConflict
-                        ? 'border-[var(--danger)]/30 bg-[var(--danger-soft)] text-[var(--danger)]'
-                        : 'border-[var(--success)]/30 bg-[var(--success-soft)] text-[var(--success)]'
+                        ? 'border-[var(--danger)]/35 bg-[var(--danger-soft)] text-[var(--danger)]'
+                        : 'border-[var(--success)]/35 bg-[var(--success-soft)] text-[var(--success)]'
                     }`}
                   >
                     {hasConflict ? (
@@ -1345,44 +1441,76 @@ export function ScannerScreen({
                     <span>
                       {hasConflict
                         ? lang === 'ar'
-                          ? `تنبيه: هذا المنتج يحتوي على ${dietFilter === 'lactose' ? 'اللاكتوز' : 'الجلوتين'} وقد لا يناسب اختيارك الحالي.`
-                          : `Warning: This product contains ${dietFilter === 'lactose' ? 'lactose' : 'gluten'} and conflicts with your diet filter.`
+                          ? `تحذير: هذا المنتج يحتوي على ${conflictLabel} ولا يتوافق مع الفلتر المختار.`
+                          : `Warning: This product contains ${conflictLabel} and conflicts with your diet filter.`
                         : result.source === 'unknown'
                           ? lang === 'ar'
                             ? 'لم نعثر على هذا الباركود في القواعد العالمية أو الويب. يمكنك إدخال اسمه وسعره مرة واحدة ليُحفظ على جهازك.'
                             : 'This barcode was not found online yet. Enter its details once to save it locally.'
-                          : lang === 'ar'
-                            ? 'مناسب لخياراتك الغذائية الحالية.'
-                            : 'Compatible with your current dietary preferences.'}
+                          : result.rating
+                            ? lang === 'ar'
+                              ? `التقييم: ${result.rating}`
+                              : `Rating: ${result.rating}`
+                            : lang === 'ar'
+                              ? 'مناسب لخياراتك الغذائية الحالية.'
+                              : 'Compatible with your current dietary preferences.'}
                     </span>
                   </div>
 
-                  {/* Benefits, Usage & Smart Alternative for ALL found products */}
+                  {/* Benefits, Harms/Warnings, Usage & Smart Alternative */}
                   {result.source !== 'unknown' ? (
                     <div className="space-y-4 border-t border-[var(--border)] pt-4">
-                      {result.benefits || result.usage ? (
-                        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                          {result.benefits ? (
-                            <div>
-                              <dt className="text-xs font-semibold text-[var(--muted)]">
-                                {lang === 'ar' ? 'الفوائد الغذائية والصحية' : 'Benefits'}
-                              </dt>
-                              <dd className="mt-1 leading-relaxed text-[var(--text)]">
-                                {result.benefits}
-                              </dd>
-                            </div>
-                          ) : null}
-                          {result.usage ? (
-                            <div>
-                              <dt className="text-xs font-semibold text-[var(--muted)]">
-                                {lang === 'ar' ? 'طريقة الاستخدام' : 'Usage'}
-                              </dt>
-                              <dd className="mt-1 leading-relaxed text-[var(--text)]">
-                                {result.usage}
-                              </dd>
-                            </div>
-                          ) : null}
-                        </dl>
+                      {((result.benefitsList && result.benefitsList.length > 0) ||
+                        result.benefits ||
+                        (result.harmsList && result.harmsList.length > 0)) ? (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="rounded-xl border border-[var(--success)]/25 bg-[var(--surface-2)] p-3.5">
+                            <h4 className="mb-2 text-xs font-extrabold text-[var(--success)]">
+                              {lang === 'ar' ? 'الفوائد' : 'Benefits'}
+                            </h4>
+                            <ul className="list-disc space-y-1.5 ps-4 text-xs leading-relaxed text-[var(--text)]">
+                              {(result.benefitsList && result.benefitsList.length > 0
+                                ? result.benefitsList
+                                : result.benefits
+                                  ? [result.benefits]
+                                  : [
+                                      lang === 'ar'
+                                        ? 'متوفر في قاعدة البيانات للمقارنة السريعة.'
+                                        : 'Listed in the product database for quick comparison.',
+                                    ]
+                              ).map((item) => (
+                                <li key={item}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className="rounded-xl border border-[var(--danger)]/25 bg-[var(--surface-2)] p-3.5">
+                            <h4 className="mb-2 text-xs font-extrabold text-[var(--danger)]">
+                              {lang === 'ar' ? 'الأضرار والتحذيرات' : 'Warnings & Cautions'}
+                            </h4>
+                            <ul className="list-disc space-y-1.5 ps-4 text-xs leading-relaxed text-[var(--text)]">
+                              {(result.harmsList && result.harmsList.length > 0
+                                ? result.harmsList
+                                : [
+                                    lang === 'ar'
+                                      ? 'لا توجد تحذيرات غذائية بارزة في البيانات المسجلة.'
+                                      : 'No major nutritional warnings reported in listed data.',
+                                  ]
+                              ).map((item) => (
+                                <li key={item}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {result.usage ? (
+                        <div className="text-sm leading-relaxed text-[var(--text)]">
+                          <strong className="text-[var(--muted)]">
+                            {lang === 'ar' ? 'طريقة الاستخدام: ' : 'Usage: '}
+                          </strong>
+                          {result.usage}
+                        </div>
                       ) : null}
 
                       {result.alt ? (

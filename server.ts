@@ -168,8 +168,15 @@ interface OpenFactsProduct {
   categories?: string;
   nutriments?: {
     'energy-kcal_100g'?: number;
+    proteins_100g?: number;
+    fiber_100g?: number;
+    sugars_100g?: number;
+    'saturated-fat_100g'?: number;
+    salt_100g?: number;
   };
 }
+
+type AllergenTag = 'lactose' | 'gluten' | 'sugar';
 
 interface BarcodeLookupPayload {
   found: boolean;
@@ -186,6 +193,12 @@ interface BarcodeLookupPayload {
   ingredients?: string;
   benefitsAr?: string;
   benefitsEn?: string;
+  benefitsListAr?: string[];
+  benefitsListEn?: string[];
+  harmsListAr?: string[];
+  harmsListEn?: string[];
+  ratingAr?: string;
+  ratingEn?: string;
   usageAr?: string;
   usageEn?: string;
   altAr?: string;
@@ -193,13 +206,15 @@ interface BarcodeLookupPayload {
   estimatedPriceEgp?: number | null;
   priceEstimated?: boolean;
   allergen?: 'none' | 'lactose' | 'gluten';
+  allergens?: AllergenTag[];
   caloriesPerServing?: string;
   sources?: { url: string; title?: string }[];
 }
 
-function detectAllergen(p: OpenFactsProduct): 'none' | 'lactose' | 'gluten' {
+function detectAllergens(p: OpenFactsProduct): AllergenTag[] {
   const allergenTags = Array.isArray(p.allergens_tags) ? p.allergens_tags.join(' ').toLowerCase() : '';
   const ingredientsLower = `${p.ingredients_text_ar ?? ''} ${p.ingredients_text ?? ''} ${p.ingredients_text_en ?? ''}`.toLowerCase();
+  const out = new Set<AllergenTag>();
   if (
     allergenTags.includes('milk') ||
     allergenTags.includes('lactose') ||
@@ -212,7 +227,7 @@ function detectAllergen(p: OpenFactsProduct): 'none' | 'lactose' | 'gluten' {
     ingredientsLower.includes('lactose') ||
     ingredientsLower.includes('whey')
   ) {
-    return 'lactose';
+    out.add('lactose');
   }
   if (
     allergenTags.includes('gluten') ||
@@ -225,9 +240,72 @@ function detectAllergen(p: OpenFactsProduct): 'none' | 'lactose' | 'gluten' {
     ingredientsLower.includes('gluten') ||
     ingredientsLower.includes('barley')
   ) {
-    return 'gluten';
+    out.add('gluten');
   }
-  return 'none';
+  if ((p.nutriments?.sugars_100g ?? 0) > 15) {
+    out.add('sugar');
+  }
+  return Array.from(out);
+}
+
+function analyzeNutriments(p: OpenFactsProduct, allergens: AllergenTag[]) {
+  const nut = p.nutriments ?? {};
+  const benefitsAr: string[] = [];
+  const benefitsEn: string[] = [];
+  const harmsAr: string[] = [];
+  const harmsEn: string[] = [];
+
+  if (typeof nut.proteins_100g === 'number' && nut.proteins_100g >= 8) {
+    const val = Number(nut.proteins_100g.toFixed(1));
+    benefitsAr.push(`مصدر جيد للبروتين (${val} جم / 100 جم)`);
+    benefitsEn.push(`Good protein source (${val}g / 100g)`);
+  }
+  if (typeof nut.fiber_100g === 'number' && nut.fiber_100g >= 3) {
+    const val = Number(nut.fiber_100g.toFixed(1));
+    benefitsAr.push(`غني بالألياف الغذائية (${val} جم / 100 جم)`);
+    benefitsEn.push(`Rich in dietary fiber (${val}g / 100g)`);
+  }
+  if (typeof nut.sugars_100g === 'number' && nut.sugars_100g <= 5) {
+    const val = Number(nut.sugars_100g.toFixed(1));
+    benefitsAr.push(`نسبة سكر منخفضة (${val} جم / 100 جم)`);
+    benefitsEn.push(`Low sugar (${val}g / 100g)`);
+  }
+
+  if (typeof nut.sugars_100g === 'number' && nut.sugars_100g > 15) {
+    const val = Number(nut.sugars_100g.toFixed(1));
+    harmsAr.push(`سكر مرتفع (${val} جم / 100 جم)`);
+    harmsEn.push(`High sugar (${val}g / 100g)`);
+  }
+  if (typeof nut['saturated-fat_100g'] === 'number' && nut['saturated-fat_100g'] > 5) {
+    const val = Number(nut['saturated-fat_100g'].toFixed(1));
+    harmsAr.push(`دهون مشبعة مرتفعة (${val} جم / 100 جم)`);
+    harmsEn.push(`High saturated fat (${val}g / 100g)`);
+  }
+  if (typeof nut.salt_100g === 'number' && nut.salt_100g > 1.5) {
+    const val = Number(nut.salt_100g.toFixed(2));
+    harmsAr.push(`ملح / صوديوم مرتفع (${val} جم / 100 جم)`);
+    harmsEn.push(`High salt / sodium (${val}g / 100g)`);
+  }
+  if (allergens.includes('lactose')) {
+    harmsAr.push('يحتوي على اللاكتوز / مشتقات الحليب');
+    harmsEn.push('Contains lactose / milk derivatives');
+  }
+  if (allergens.includes('gluten')) {
+    harmsAr.push('يحتوي على الجلوتين / القمح');
+    harmsEn.push('Contains gluten / wheat');
+  }
+
+  const hasHighWarning =
+    harmsAr.some((h) => h.includes('مرتفع')) || harmsEn.some((h) => h.startsWith('High '));
+
+  return {
+    benefitsListAr: benefitsAr,
+    benefitsListEn: benefitsEn,
+    harmsListAr: harmsAr,
+    harmsListEn: harmsEn,
+    ratingAr: hasHighWarning ? 'انتبه للكمية' : benefitsAr.length >= 2 ? 'ممتاز للاحتياجات اليومية' : 'متوازن نسبياً',
+    ratingEn: hasHighWarning ? 'Watch portion size' : benefitsEn.length >= 2 ? 'Great everyday choice' : 'Reasonably balanced',
+  };
 }
 
 function uniqueImages(list: (string | undefined)[]): string[] {
@@ -293,6 +371,8 @@ async function queryOpenFacts(
         p.image_nutrition_url,
         p.image_front_small_url,
       ]);
+      const allergens = detectAllergens(p);
+      const analysis = analyzeNutriments(p, allergens);
       return {
         found: true,
         sourceLabel,
@@ -306,7 +386,9 @@ async function queryOpenFacts(
         image: images[0] || '',
         images,
         ingredients: (p.ingredients_text_ar || p.ingredients_text || p.ingredients_text_en || '').slice(0, 600),
-        allergen: detectAllergen(p),
+        allergen: allergens.includes('lactose') ? 'lactose' : allergens.includes('gluten') ? 'gluten' : 'none',
+        allergens,
+        ...analysis,
         caloriesPerServing: typeof kcal === 'number' ? `${Math.round(kcal)} kcal / 100g` : '',
       };
     }
@@ -369,6 +451,12 @@ async function enrichProductWithGemini(base: BarcodeLookupPayload): Promise<Barc
             nameEn: { type: 'string' },
             benefitsAr: { type: 'string' },
             benefitsEn: { type: 'string' },
+            benefitsListAr: { type: 'array', items: { type: 'string' } },
+            benefitsListEn: { type: 'array', items: { type: 'string' } },
+            harmsListAr: { type: 'array', items: { type: 'string' } },
+            harmsListEn: { type: 'array', items: { type: 'string' } },
+            ratingAr: { type: 'string' },
+            ratingEn: { type: 'string' },
             usageAr: { type: 'string' },
             usageEn: { type: 'string' },
             altAr: { type: 'string' },
@@ -376,6 +464,7 @@ async function enrichProductWithGemini(base: BarcodeLookupPayload): Promise<Barc
             estimatedPriceEgp: { type: 'number' },
             caloriesPerServing: { type: 'string' },
             allergen: { type: 'string', enum: ['none', 'lactose', 'gluten'] },
+            allergens: { type: 'array', items: { type: 'string', enum: ['lactose', 'gluten', 'sugar'] } },
           },
           required: ['nameAr', 'benefitsAr', 'benefitsEn', 'usageAr', 'usageEn', 'estimatedPriceEgp', 'allergen'],
         },
@@ -390,12 +479,39 @@ async function enrichProductWithGemini(base: BarcodeLookupPayload): Promise<Barc
     const allergenVal =
       parsed.allergen === 'lactose' || parsed.allergen === 'gluten' ? parsed.allergen : base.allergen ?? 'none';
 
+    const mergeUniqueStrings = (existing: string[] | undefined, extra: unknown): string[] => {
+      const seen = new Set<string>(existing ?? []);
+      if (Array.isArray(extra)) {
+        for (const item of extra) {
+          if (typeof item === 'string' && item.trim()) {
+            seen.add(item.trim());
+          }
+          if (seen.size >= 4) break;
+        }
+      }
+      return Array.from(seen);
+    };
+
+    const mergedAllergens = new Set<AllergenTag>(base.allergens ?? []);
+    if (allergenVal !== 'none') mergedAllergens.add(allergenVal);
+    if (Array.isArray(parsed.allergens)) {
+      for (const a of parsed.allergens) {
+        if (a === 'lactose' || a === 'gluten' || a === 'sugar') mergedAllergens.add(a);
+      }
+    }
+
     return {
       ...base,
       nameAr: typeof parsed.nameAr === 'string' && parsed.nameAr.trim() ? parsed.nameAr.trim() : base.nameAr,
       nameEn: typeof parsed.nameEn === 'string' && parsed.nameEn.trim() ? parsed.nameEn.trim() : base.nameEn,
       benefitsAr: typeof parsed.benefitsAr === 'string' ? parsed.benefitsAr.trim() : base.benefitsAr,
       benefitsEn: typeof parsed.benefitsEn === 'string' ? parsed.benefitsEn.trim() : base.benefitsEn,
+      benefitsListAr: mergeUniqueStrings(base.benefitsListAr, parsed.benefitsListAr),
+      benefitsListEn: mergeUniqueStrings(base.benefitsListEn, parsed.benefitsListEn),
+      harmsListAr: mergeUniqueStrings(base.harmsListAr, parsed.harmsListAr),
+      harmsListEn: mergeUniqueStrings(base.harmsListEn, parsed.harmsListEn),
+      ratingAr: base.ratingAr || (typeof parsed.ratingAr === 'string' ? parsed.ratingAr.trim() : undefined),
+      ratingEn: base.ratingEn || (typeof parsed.ratingEn === 'string' ? parsed.ratingEn.trim() : undefined),
       usageAr: typeof parsed.usageAr === 'string' ? parsed.usageAr.trim() : base.usageAr,
       usageEn: typeof parsed.usageEn === 'string' ? parsed.usageEn.trim() : base.usageEn,
       altAr: typeof parsed.altAr === 'string' ? parsed.altAr.trim() : base.altAr,
@@ -406,6 +522,7 @@ async function enrichProductWithGemini(base: BarcodeLookupPayload): Promise<Barc
         base.caloriesPerServing ||
         (typeof parsed.caloriesPerServing === 'string' ? parsed.caloriesPerServing.trim() : ''),
       allergen: base.allergen && base.allergen !== 'none' ? base.allergen : allergenVal,
+      allergens: Array.from(mergedAllergens),
     };
   } catch (err) {
     console.error('Gemini product enrichment error:', err instanceof Error ? err.message : err);

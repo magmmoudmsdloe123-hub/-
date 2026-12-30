@@ -673,6 +673,8 @@ function SmartCartApp() {
                 lang={lang}
                 dietFilter={dietFilter}
                 selectedIndex={scannedIndex}
+                cartCount={cartCount}
+                cartTotal={cartTotal}
                 onDietFilterChange={setDietFilter}
                 onScanProduct={handleScanProduct}
                 onRecordScan={() => setScanCount((c) => c + 1)}
